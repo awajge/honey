@@ -75,6 +75,40 @@ static LRESULT CALLBACK winproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         case WM_ERASEBKGND: {
             return 1;
         }
+    
+        case WM_DPICHANGED: {
+            if (IsIconic(hwnd)) return 0;
+
+            RECT* sr = (RECT*) lParam;
+            if (IsZoomed(hwnd)) {
+                SetWindowPos(
+                    hwnd, NULL,
+                    sr->left, sr->top,
+                    sr->right - sr->left,
+                    sr->bottom - sr->top,
+                    SWP_NOZORDER | SWP_NOACTIVATE
+                );
+            } else {
+                RECT client;
+                GetClientRect(hwnd, &client);
+                RECT frame = {.left = 0, .right = client.right, .top = 0, .bottom = client.bottom};
+                AdjustWindowRectExForDpi(
+                    &frame,
+                    (DWORD) GetWindowLongPtrW(hwnd, GWL_STYLE), FALSE,
+                    (DWORD) GetWindowLongPtrW(hwnd, GWL_EXSTYLE), HIWORD(wParam)
+                );
+
+                SetWindowPos(
+                    hwnd, NULL,
+                    sr->left, sr->top,
+                    frame.right - frame.left,
+                    frame.bottom - frame.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE
+                );
+            }
+            
+            return 0;
+        }
     }
 
     if (window && window->callback) switch (msg) {
@@ -224,14 +258,6 @@ static LRESULT CALLBACK winproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             });
             return 0;
         }
-
-        case WM_DPICHANGED: {
-            window->callback(window, &(hny_event_t) {
-                .type = HNY_EVENT_DPICHANGE,
-                .u.dpi_scale = dpi_to_scale(LOWORD(wParam))
-            });
-            return 0;
-        }
     
         case WM_SIZING: {
             RECT f = {0}, *r = (RECT*) lParam;
@@ -340,7 +366,7 @@ void hny_cursor_free(hny_cursor_t* cur) {
 
 // === window
 bool hny_win32_init(void) {
-    if (!SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) return false;
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
 #ifdef HNY_WIN32_REGISTER_RAW_INPUT_DEVICE
     RAWINPUTDEVICE rid = {
@@ -364,26 +390,36 @@ bool hny_win32_init(void) {
 hny_window_t* hny_window_create(hny_vec2_t off, hny_vec2_t size) {
     hny_window_t* window = calloc(1, sizeof(*window));
     if (!window) return NULL;
+    if (size.x <= 0 || size.y <= 0) return NULL;
 
     DWORD exstyle = 0, style = WS_OVERLAPPEDWINDOW;
-
-    RECT rect = {.left= 0, .top = 0, .right = size.x, .bottom = size.y};
-    UINT dpi = GetDpiForSystem();
-    AdjustWindowRectExForDpi(&rect, style, FALSE, exstyle, dpi);
     
     HWND hwnd = CreateWindowExW(
         exstyle,
         HNY_WC_NAME,
         NULL,
         style,
-        vec2_ge(off, 0) ? off.x + rect.left : CW_USEDEFAULT,
-        vec2_ge(off, 0) ? off.y + rect.top  : CW_USEDEFAULT,
-        rect.right - rect.left,
-        rect.bottom - rect.top,
+        0,
+        0,
+        0,
+        0,
         NULL, NULL,
         GetModuleHandleW(NULL),
         NULL
     ); if (!hwnd) return free(window), NULL;
+
+    SetWindowPos(hwnd, NULL, off.x, off.y, 0, 0, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE);
+    RECT rect = {.left = 0, .top = 0, .right = size.x, .bottom = size.y};
+    AdjustWindowRectExForDpi(&rect, style, FALSE, exstyle, GetDpiForWindow(hwnd));
+    SetWindowPos(
+        hwnd,
+        NULL,
+        off.x + rect.left,
+        off.y + rect.top,
+        rect.right - rect.left,
+        rect.bottom - rect.top,
+        SWP_NOZORDER | SWP_NOACTIVATE
+    );
 
     return window->hwnd = hwnd, SetWindowLongPtrW(window->hwnd, GWLP_USERDATA, (LONG_PTR) window), window; 
 }
@@ -428,7 +464,7 @@ float hny_window_dpi_scale(const hny_window_t* window) {
 }
 
 bool hny_window_rect(const hny_window_t* window, hny_rect_t* out) {
-    if (!hny_window_valid(window) || !out) return false;
+    if (!hny_window_valid(window) || !out || IsIconic(window->hwnd)) return false;
 
     RECT r; 
     if (!GetClientRect(window->hwnd, &r)) return false;
@@ -453,7 +489,7 @@ void hny_window_set_rect(hny_window_t* window, hny_rect_t rect) {
         (DWORD) GetWindowLongPtrW(window->hwnd, GWL_EXSTYLE), GetDpiForWindow(window->hwnd)
     );
 
-    SetWindowPos(window->hwnd, NULL, r.left, r.top, r.left - r.right, r.top - r.bottom, SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(window->hwnd, NULL, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 bool hny_window_destroy(hny_window_t* window) {
@@ -473,9 +509,10 @@ void hny_window_set_callback(hny_window_t* window, hny_window_callback_fn_t call
     if (hny_window_valid(window)) window->callback = callback;
 }
 
-bool hny_cursor_pos(hny_vec2_t* out) {
+bool hny_cursor_pos(const hny_window_t* window, hny_vec2_t* out) {
     POINT p;
-    if (!out || !GetCursorPos(&p)) return false;
+    if (!hny_window_valid(window)) return false;
+    if (!out || !GetCursorPos(&p) || !ScreenToClient(window->hwnd, &p)) return false;
     return *out = (hny_vec2_t) {
         .x = p.x,
         .y = p.y

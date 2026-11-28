@@ -102,7 +102,6 @@ typedef enum hny_event_type_t {
     HNY_EVENT_MOUSE_DELTA,  // vec2
     HNY_EVENT_MOUSE_BUTTON, // button_info
     HNY_EVENT_MOUSE_WHEEL,  // wheel_info
-    HNY_EVENT_DPICHANGE,    // dpi_scale
     HNY_EVENT_USERRESIZE    // rect
 } hny_event_type_t;
 
@@ -121,7 +120,6 @@ typedef struct hny_event_t {
         struct {
             float x, y;
         } wheel_info;
-        float dpi_scale;
         hny_rect_t rect;
     } u;
 } hny_event_t;
@@ -156,7 +154,7 @@ void hny_window_set_rect(hny_window_t* window, hny_rect_t rect);
 bool hny_window_visible(const hny_window_t* window);
 float hny_window_dpi_scale(const hny_window_t* window);
 bool hny_window_rect(const hny_window_t* window, hny_rect_t* out);
-bool hny_cursor_pos(hny_vec2_t* out);
+bool hny_cursor_pos(const hny_window_t* window, hny_vec2_t* out);
 bool hny_window_valid(const hny_window_t* window);
 
 void* hny_window_hwnd(const hny_window_t* window);
