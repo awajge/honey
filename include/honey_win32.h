@@ -159,6 +159,8 @@ bool hny_window_rect(const hny_window_t* window, hny_rect_t* out);
 bool hny_cursor_pos(hny_vec2_t* out);
 bool hny_window_valid(const hny_window_t* window);
 
+void* hny_window_hwnd(const hny_window_t* window);
+
 void hny_dispatch_events(void);
 
 #ifdef __cplusplus

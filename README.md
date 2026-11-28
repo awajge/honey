@@ -27,15 +27,15 @@ a win32 windowing library with no dependencies that utilizes a simple callback t
  - simple main loop for MULTIPLE windows (hny_window_valid())
  - ISO c99, std libs + windows.h, no compiler builtins, simple c++ support
  - more coming soon as I work w/ vulkan
- - **NOTE**: honey_win32 registers a process-wide raw input device unconditionally.
+ - **NOTE**: define HNY_WIN32_REGISTER_RAW_INPUT_DEVICE to register a process-wide raw input device unconditionally.
+
+## Honey VK
+wip...
 
 ## build
  - install [Makefile](https://www.gnu.org/software/make/)
  - 'make' or 'make build' for lib (libhoney.a) - use honey_ecs.h/honey_win32.h in include/
  - 'make docs' for documentation (open docs/index.html)
  - 'make clean' to clean up both
-
-## Honey VK
-wip...
  
 shoutout [Flecs](https://github.com/sandermertens/flecs), [EnTT](https://github.com/skypjack/entt), and [GLFW](https://github.com/glfw/glfw) for a TON of inspiration behind many of the design choices in Honey

@@ -2,6 +2,7 @@
 #define UNICODE
 #endif
 
+#define WIN32_LEAN_AND_MEAN
 #define _WIN32_WINNT 0x0A00
 
 #include "honey_win32.h"
@@ -341,12 +342,14 @@ void hny_cursor_free(hny_cursor_t* cur) {
 bool hny_win32_init(void) {
     if (!SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) return false;
 
+#ifdef HNY_WIN32_REGISTER_RAW_INPUT_DEVICE
     RAWINPUTDEVICE rid = {
         .usUsagePage = 0x01,
         .usUsage     = 0x02,
         .dwFlags     = 0,
     };
     if (!RegisterRawInputDevices(&rid, 1, sizeof rid)) return false;
+#endif
 
     WNDCLASSEXW wc = {
         .lpszClassName  = HNY_WC_NAME,
@@ -367,7 +370,7 @@ hny_window_t* hny_window_create(hny_vec2_t off, hny_vec2_t size) {
     RECT rect = {.left= 0, .top = 0, .right = size.x, .bottom = size.y};
     UINT dpi = GetDpiForSystem();
     AdjustWindowRectExForDpi(&rect, style, FALSE, exstyle, dpi);
-
+    
     HWND hwnd = CreateWindowExW(
         exstyle,
         HNY_WC_NAME,
@@ -477,6 +480,10 @@ bool hny_cursor_pos(hny_vec2_t* out) {
         .x = p.x,
         .y = p.y
     }, true;
+}
+
+void* hny_window_hwnd(const hny_window_t* window) {
+    return window ? window->hwnd : NULL;
 }
 
 void hny_dispatch_events(void) {

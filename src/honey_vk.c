@@ -1,6 +1,7 @@
 #define VK_NO_PROTOTYPES
 #define VOLK_IMPLEMENTATION
 #define VK_USE_PLATFORM_WIN32_KHR
+#define WIN32_LEAN_AND_MEAN
 
 #include "honey_vk.h"
 #include "internal.h"
@@ -12,8 +13,56 @@
 #include <vulkan/vulkan.h>
 #include <Volk/volk.h>
 #include <cglm/cglm.h>
+#include <windows.h>
 
+#define HNY_TARGET_API_VER VK_API_VERSION_1_3
 #define LOG printf("here\n")
+
+// hardcoded instance-creation assets 
+static const char* const validation_layers[] = {
+    "VK_LAYER_KHRONOS_validation"
+};
+static const uint32_t validation_layer_count = sizeof validation_layers / sizeof *validation_layers;
+
+static const char* const extensions[] = {
+    VK_EXT_DEBUG_UTILS_EXTENSION_NAME,
+    VK_KHR_SURFACE_EXTENSION_NAME,
+    VK_KHR_WIN32_SURFACE_EXTENSION_NAME
+};
+static const uint32_t extension_count = sizeof extensions / sizeof *extensions;
+
+// below are used for both physical and logical device
+static VkFlags required_queue_family_flags = (
+    VK_QUEUE_GRAPHICS_BIT
+);
+
+// device features check
+/*
+ * it is hardcoded into physical and logical device creation that we check for
+ *  required_device_features_v11.shaderDrawParameters
+ *  required_device_features_v13.dynamicRendering
+ *  required_device_features_eds.extendedDynamicState
+ * required_device_features_2 is the start of the chain
+ */
+static VkPhysicalDeviceVulkan11Features required_device_features_v11 = {
+    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
+    .pNext = NULL
+};
+
+static VkPhysicalDeviceVulkan13Features required_device_features_v13 = {
+    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+    .pNext = &required_device_features_v11
+};
+
+static VkPhysicalDeviceExtendedDynamicStateFeaturesEXT required_device_features_eds = {
+    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT,
+    .pNext = &required_device_features_v13
+};
+
+static VkPhysicalDeviceFeatures2 required_device_features_2 = {
+    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+    .pNext = &required_device_features_eds
+};
 
 // ========== hny_instance_t (VkInstance) ========== //
 /**
@@ -30,10 +79,6 @@ struct hny_instance_t {
  * extensions, instead assuming that there are none.
  */
 hny_instance_t* hny_instance_create(
-    const char* const validation_layers[],
-    u32 validation_layer_count,
-    const char* const extensions[],
-    u32 extension_count,
     const char* application_name,
     const char* engine_name
 ) {
@@ -111,7 +156,7 @@ hny_instance_t* hny_instance_create(
         .applicationVersion = VK_MAKE_VERSION(1, 0, 0),
         .pEngineName = engine_name,
         .engineVersion = VK_MAKE_VERSION(1, 0, 0),
-        .apiVersion = VK_API_VERSION_1_3
+        .apiVersion = HNY_TARGET_API_VER
     };
 
     // ===== instance create info
@@ -337,11 +382,6 @@ hny_physical_device_t* hny_physical_device_create(hny_instance_t* instance) {
         VK_KHR_SWAPCHAIN_EXTENSION_NAME
     };
     u32 required_device_extension_count = sizeof required_device_extensions / sizeof *required_device_extensions;
-
-    // hardcoded
-    VkFlags required_queue_family_flags = (
-        VK_QUEUE_GRAPHICS_BIT
-    );
     
     u32 best_physical_device_score = 0, best_physical_device_index = 0;
     for (u32 i = 0; i < vk_physical_device_count; ++i) {
@@ -355,7 +395,7 @@ hny_physical_device_t* hny_physical_device_create(hny_instance_t* instance) {
         VkQueueFamilyProperties2* vk_device_queue_family_properties = NULL;
         
         // api version compatibility check
-        if (physical_device_properties.properties.apiVersion < VK_API_VERSION_1_3)
+        if (physical_device_properties.properties.apiVersion < HNY_TARGET_API_VER)
             goto skip_physical_device_scoring;
 
         // device extension requirements
@@ -421,27 +461,6 @@ hny_physical_device_t* hny_physical_device_create(hny_instance_t* instance) {
         goto skip_physical_device_scoring;
         queue_flag_found:;
 
-        // device features check
-        VkPhysicalDeviceVulkan11Features required_device_features_v11 = {
-            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
-            .pNext = NULL
-        };
-
-        VkPhysicalDeviceVulkan13Features required_device_features_v13 = {
-            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
-            .pNext = &required_device_features_v11
-        };
-
-        VkPhysicalDeviceExtendedDynamicStateFeaturesEXT required_device_features_eds = {
-            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT,
-            .pNext = &required_device_features_v13
-        };
-
-        VkPhysicalDeviceFeatures2 required_device_features_2 = {
-            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
-            .pNext = &required_device_features_eds
-        };
-
         instance->vk_instance_table.vkGetPhysicalDeviceFeatures2(vk_physical_devices[i], &required_device_features_2);
         if (
             !required_device_features_v11.shaderDrawParameters ||
@@ -502,6 +521,177 @@ hny_physical_device_t* hny_physical_device_create(hny_instance_t* instance) {
 
 void hny_physical_device_destroy(hny_physical_device_t* physical_device) {
     free(physical_device);
+}
+
+// ========== hny_device_t (VkDevice, VkQueue) ========== //
+struct hny_device_t {
+    hny_physical_device_t* physical_device;
+    struct VolkDeviceTable vk_device_table;
+    VkDevice vk_device;
+    VkQueue vk_graphics_queue;
+    u32 graphics_queue_family_index;
+};
+
+hny_device_t* hny_device_create(hny_physical_device_t* physical_device) {
+    VkResult vk_result;
+
+    VkQueueFamilyProperties2* queue_family_properties = NULL;
+
+    hny_device_t* device = calloc(1, sizeof *device);
+    if (!device)
+        goto cleanup;
+
+    u32 queue_family_property_count = 0;
+    physical_device->instance->vk_instance_table.vkGetPhysicalDeviceQueueFamilyProperties2(
+        physical_device->vk_physical_device,
+        &queue_family_property_count,
+        NULL
+    );
+    queue_family_properties = malloc(queue_family_property_count * sizeof *queue_family_properties);
+    if (!queue_family_properties)
+        goto cleanup;
+    for (u32 i = 0; i < queue_family_property_count; ++i)
+        queue_family_properties[i] = (VkQueueFamilyProperties2) {
+            .sType = VK_STRUCTURE_TYPE_QUEUE_FAMILY_PROPERTIES_2
+        };
+    physical_device->instance->vk_instance_table.vkGetPhysicalDeviceQueueFamilyProperties2(
+        physical_device->vk_physical_device,
+        &queue_family_property_count,
+        queue_family_properties
+    );
+
+    // required_queue_family_flags
+    u32 graphics_queue_family_index = 0;
+    for (u32 i = 0; i < queue_family_property_count; ++i) {
+        if ((queue_family_properties[i].queueFamilyProperties.queueCount > 0) &&
+            (queue_family_properties[i].queueFamilyProperties.queueFlags & required_queue_family_flags) == required_queue_family_flags
+        ) {
+            graphics_queue_family_index = i;
+            goto queue_family_properties_found;
+        }
+    }
+    goto cleanup;
+    queue_family_properties_found:;
+
+    // hardcoded: assume 1 queue & set it at highest priority (1.0f)
+    float device_queue_priorities = 1.0f;
+    VkDeviceQueueCreateInfo device_queue_create_info = {
+        .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
+        .queueFamilyIndex = graphics_queue_family_index,
+        .queueCount = 1,
+        .pQueuePriorities = &device_queue_priorities,
+        .pNext = NULL
+    };
+
+    static const char* const required_device_extensions[] = {
+        VK_KHR_SWAPCHAIN_EXTENSION_NAME
+    };
+    u32 required_device_extension_count = sizeof required_device_extensions / sizeof *required_device_extensions;
+
+    // hardcoded: 1 queue create info count, 
+    VkDeviceCreateInfo device_create_info = {
+        .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+        .queueCreateInfoCount = 1,
+        .pQueueCreateInfos = &device_queue_create_info,
+        .enabledExtensionCount = required_device_extension_count,
+        .ppEnabledExtensionNames = required_device_extensions,
+        .pNext = &required_device_features_2,
+        .pEnabledFeatures = NULL // must be null w/ pnext ^
+    };
+
+    *device = (hny_device_t) {
+        .physical_device = physical_device,
+        .graphics_queue_family_index = device_queue_create_info.queueFamilyIndex
+    };
+    vk_result = physical_device->instance->vk_instance_table.vkCreateDevice(
+        physical_device->vk_physical_device,
+        &device_create_info,
+        NULL,
+        &device->vk_device
+    );
+    if (vk_result != VK_SUCCESS)
+        goto cleanup;
+    volkLoadDeviceTable(&device->vk_device_table, device->vk_device);
+
+    VkDeviceQueueInfo2 device_queue_info = {
+        .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_INFO_2,
+        .queueFamilyIndex = device->graphics_queue_family_index,
+        .queueIndex = 0
+    };
+    device->vk_device_table.vkGetDeviceQueue2(device->vk_device, &device_queue_info, &device->vk_graphics_queue);
+
+    free(queue_family_properties);
+    return device;
+
+    cleanup:
+        free(queue_family_properties);
+        free(device);
+        return NULL;
+}
+
+void hny_device_destroy(hny_device_t* device) {
+    if (device) {
+        device->vk_device_table.vkDestroyDevice(device->vk_device, NULL);
+        free(device);
+    }
+}
+
+// ==========  ========== //
+struct hny_surface_khr_t {
+    hny_instance_t* instance;
+    hny_window_t* window;
+    VkSurfaceKHR vk_surface_khr;
+};
+
+hny_surface_khr_t* hny_surface_khr_create(hny_instance_t* instance, hny_window_t* window) {
+    if (!instance || !window)
+        return NULL;
+    
+    VkResult vk_result;
+
+    hny_surface_khr_t* surface_khr = calloc(1, sizeof *surface_khr);
+    if (!surface_khr)
+        goto cleanup;
+
+    HWND hwnd = (HWND) hny_window_hwnd(window);
+    if (!hwnd)
+        goto cleanup;
+    VkWin32SurfaceCreateInfoKHR surface_create_info_khr = {
+        .sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR,
+        .hwnd = hwnd,
+        .hinstance = (HINSTANCE) GetWindowLongPtrW((HWND) hwnd, GWLP_HINSTANCE),
+    };
+
+    *surface_khr = (hny_surface_khr_t) {
+        .instance = instance,
+        .window = window
+    };
+
+    vk_result = instance->vk_instance_table.vkCreateWin32SurfaceKHR(
+        instance->vk_instance,
+        &surface_create_info_khr,
+        NULL,
+        &surface_khr->vk_surface_khr
+    );
+    if (vk_result != VK_SUCCESS)
+        goto cleanup;
+    
+    return surface_khr;
+
+    cleanup:
+        free(surface_khr);
+        return NULL; 
+}
+
+void hny_surface_khr_destroy(hny_surface_khr_t* surface_khr) {
+    if (surface_khr) {
+        surface_khr->instance->vk_instance_table.vkDestroySurfaceKHR(
+            surface_khr->instance->vk_instance,
+            surface_khr->vk_surface_khr,
+            NULL
+        );
+        free(surface_khr);
+    }
 }
 
 bool hny_vk_init(void) {
