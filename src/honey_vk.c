@@ -1,6 +1,6 @@
 #define VK_NO_PROTOTYPES
-#define VOLK_IMPLEMENTATION
 #define VK_USE_PLATFORM_WIN32_KHR
+#define VOLK_IMPLEMENTATION
 #define WIN32_LEAN_AND_MEAN
 
 #include "honey_vk.h"
@@ -790,7 +790,7 @@ void* newfunc(hny_physical_device_t* physical_device, hny_surface_khr_t* surface
      * mailbox - vsync w/ high fps latency reduction
      */
     VkPresentModeKHR best_present_mode_khr = VK_PRESENT_MODE_FIFO_KHR;
-    for (u32 i = 0; i < present_modes_khr; ++i) {
+    for (u32 i = 0; i < present_mode_khr_count; ++i) {
         if (present_modes_khr[i] == VK_PRESENT_MODE_MAILBOX_KHR) {
             best_present_mode_khr = VK_PRESENT_MODE_MAILBOX_KHR;
             break;

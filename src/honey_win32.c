@@ -28,6 +28,29 @@ struct hny_window_t {
 };
 
 // ===== internal
+typedef HRESULT (WINAPI *DwmSetWindowAttribute_fn_t)(HWND, DWORD, LPCVOID, DWORD);
+
+typedef BOOL    (WINAPI *SetProcessDpiAwarenessContext_fn_t)(DPI_AWARENESS_CONTEXT);
+typedef HRESULT (WINAPI *SetProcessDpiAwareness_fn_t)(int);
+typedef BOOL    (WINAPI *SetProcessDpiAware_fn_t)(void);
+
+typedef BOOL (WINAPI *AdjustWindowRectExForDpi_fn_t)(LPRECT, DWORD, BOOL, DWORD, UINT);
+typedef UINT (WINAPI *GetDpiForWindow_fn_t)(HWND);
+
+static BOOL WINAPI fall_AdjustWindowRectExForDpi(LPRECT rect, DWORD style, BOOL menu, DWORD exstyle, UINT dpi) {
+    (void) dpi;
+    return AdjustWindowRectEx(rect, style, menu, exstyle);
+}
+
+static UINT WINAPI fall_getDpiForWindow(HWND hwnd) {
+    (void) hwnd;
+    return 96;
+}
+
+static DwmSetWindowAttribute_fn_t fp_DwmSetWindowAttribute = NULL;
+static AdjustWindowRectExForDpi_fn_t fp_AdjustWindowRectExForDpi = fall_AdjustWindowRectExForDpi;
+static GetDpiForWindow_fn_t fp_GetDpiForWindow = fall_getDpiForWindow;
+
 static inline wchar* char_to_wchar(const char* str) {
     if (!str) return NULL;
 
@@ -46,6 +69,50 @@ static inline float dpi_to_scale(UINT dpi) {
 
 static inline bool vec2_ge(hny_vec2_t vec2, int i) {
     return vec2.x >= i && vec2.y >= i;
+}
+
+static inline void set_dpi_awareness(void) {
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    if (!user32) return;
+
+    AdjustWindowRectExForDpi_fn_t AWREFD =
+        (AdjustWindowRectExForDpi_fn_t) (void (*)(void)) GetProcAddress(user32, "AdjustWindowRectExForDpi");
+    GetDpiForWindow_fn_t GDFW =
+        (GetDpiForWindow_fn_t) (void (*)(void)) GetProcAddress(user32, "GetDpiForWindow");
+
+    if (AWREFD && GDFW) {
+        fp_AdjustWindowRectExForDpi = AWREFD;
+        fp_GetDpiForWindow = GDFW;
+    }
+    
+    // setting dpi awareness: win10 1607/1703+ v2/v1
+    SetProcessDpiAwarenessContext_fn_t set_context_fn =
+        (SetProcessDpiAwarenessContext_fn_t) (void (*)(void)) GetProcAddress(user32, "SetProcessDpiAwarenessContext");
+    if (set_context_fn) {
+        // check for v2/1 - access denied means the version has already been set
+        if (set_context_fn(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) return;
+        if (GetLastError() == ERROR_ACCESS_DENIED)                      return;
+        if (set_context_fn(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE))    return;
+        if (GetLastError() == ERROR_ACCESS_DENIED)                      return;
+    }
+
+    // win8.1+
+    HMODULE shcore = LoadLibraryExW(L"shcore.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (shcore) {
+        SetProcessDpiAwareness_fn_t set_awareness_fn =
+            (SetProcessDpiAwareness_fn_t) (void (*)(void)) GetProcAddress(shcore, "SetProcessDpiAwareness");
+        // 2 = PROCESS_PER_MONITOR_DPI_AWARE
+        HRESULT result = set_awareness_fn ? set_awareness_fn(2) : E_FAIL;
+        FreeLibrary(shcore);
+        if (SUCCEEDED(result) || result == E_ACCESSDENIED) return;
+    }
+
+    // vista+
+    SetProcessDpiAware_fn_t set_aware =
+        (SetProcessDpiAware_fn_t) (void (*)(void)) GetProcAddress(user32, "SetProcessDPIAware");
+    if (set_aware) set_aware();
+    
+    // older, unaware
 }
 
 static LRESULT CALLBACK winproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -75,8 +142,6 @@ static LRESULT CALLBACK winproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         case WM_ERASEBKGND: {
             return 1;
         }
-    
-
     }
 
     if (window && window->callback) switch (msg) {
@@ -229,10 +294,10 @@ static LRESULT CALLBACK winproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     
         case WM_SIZING: {
             RECT f = {0}, *r = (RECT*) lParam;
-            AdjustWindowRectExForDpi(
+            fp_AdjustWindowRectExForDpi(
                 &f,
                 (DWORD) GetWindowLongPtrW(hwnd, GWL_STYLE), FALSE,
-                (DWORD) GetWindowLongPtrW(hwnd, GWL_EXSTYLE), GetDpiForWindow(hwnd)
+                (DWORD) GetWindowLongPtrW(hwnd, GWL_EXSTYLE), fp_GetDpiForWindow(hwnd)
             );
 
             hny_event_t e = {
@@ -253,25 +318,6 @@ static LRESULT CALLBACK winproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     }
 
     return DefWindowProcW(hwnd, msg, wParam, lParam);
-}
-
-static void set_dpi_aware() {
-    HMODULE user32 = GetModuleHandleW(L"user32.dll");
-    if (!user32) return;
-    
-    // win10 1607/1703+ v2/v1
-    SetProcessDpiAwarenessContext_fn_t set_ctx_fn =
-        (SetProcessDpiAwarenessContext_fn_t) (void*) GetProcAddress(user32, "SetProcessDpiAwarenessContext");
-    if (set_ctx_fn) {
-        // check for v2/1 - access denied means the v has already been set
-        if (set_ctx_fn(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) return;
-        else if (GetLastError() == ERROR_ACCESS_DENIED) return;
-        if (set_ctx_fn(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE))    return;
-        else if (GetLastError() == ERROR_ACCESS_DENIED) return;
-    }
-
-
-
 }
 
 // ===== implementation
@@ -351,11 +397,14 @@ void hny_cursor_free(hny_cursor_t* cur) {
     if (cur) DestroyCursor(cur->hcursor), free(cur);
 }
 
-typedef BOOL (WINAPI *SetProcessDpiAwarenessContext_fn_t)(DPI_AWARENESS_CONTEXT);
-
 // === window
 bool hny_win32_init(void) {
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    // load dwapi for window corner rounding
+    HMODULE dwmapi = LoadLibraryExW(L"dwmapi.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (dwmapi)
+        fp_DwmSetWindowAttribute = (DwmSetWindowAttribute_fn_t) (void (*)(void)) GetProcAddress(dwmapi, "DwmSetWindowAttribute");
+
+    set_dpi_awareness();
 
 #ifdef HNY_WIN32_REGISTER_RAW_INPUT_DEVICE
     RAWINPUTDEVICE rid = {
@@ -399,7 +448,7 @@ hny_window_t* hny_window_create(hny_vec2_t off, hny_vec2_t size) {
 
     SetWindowPos(hwnd, NULL, off.x, off.y, 0, 0, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE);
     RECT rect = {.left = 0, .top = 0, .right = size.x, .bottom = size.y};
-    AdjustWindowRectExForDpi(&rect, style, FALSE, exstyle, GetDpiForWindow(hwnd));
+    fp_AdjustWindowRectExForDpi(&rect, style, FALSE, exstyle, fp_GetDpiForWindow(hwnd));
     SetWindowPos(
         hwnd,
         NULL,
@@ -449,7 +498,7 @@ void hny_window_set_state(hny_window_t* window, hny_window_state_t state) {
 }
 
 float hny_window_dpi_scale(const hny_window_t* window) {
-    return hny_window_valid(window) ? dpi_to_scale(GetDpiForWindow(window->hwnd)) : 0.0f;
+    return hny_window_valid(window) ? dpi_to_scale(fp_GetDpiForWindow(window->hwnd)) : 0.0f;
 }
 
 bool hny_window_rect(const hny_window_t* window, hny_rect_t* out) {
@@ -472,10 +521,10 @@ void hny_window_set_rect(hny_window_t* window, hny_rect_t rect) {
     if (!hny_window_valid(window)) return;
 
     RECT r = { .left = rect.tl.x, .top = rect.tl.y, .right = rect.br.x, .bottom = rect.br.y };
-    AdjustWindowRectExForDpi(
+    fp_AdjustWindowRectExForDpi(
         &r,
         (DWORD) GetWindowLongPtrW(window->hwnd, GWL_STYLE), FALSE,
-        (DWORD) GetWindowLongPtrW(window->hwnd, GWL_EXSTYLE), GetDpiForWindow(window->hwnd)
+        (DWORD) GetWindowLongPtrW(window->hwnd, GWL_EXSTYLE), fp_GetDpiForWindow(window->hwnd)
     );
 
     SetWindowPos(window->hwnd, NULL, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -510,6 +559,12 @@ bool hny_cursor_pos(const hny_window_t* window, hny_vec2_t* out) {
 
 void* hny_window_hwnd(const hny_window_t* window) {
     return window ? window->hwnd : NULL;
+}
+
+void hny_window_set_corner(hny_window_t* window, hny_window_corner_type_t type) {
+    // 33 is DWMWA_WINDOW_CORNER_PREFERENCE
+    if (hny_window_valid(window) && fp_DwmSetWindowAttribute)
+        fp_DwmSetWindowAttribute(window->hwnd, 33, &type, sizeof(type));
 }
 
 void hny_dispatch_events(void) {

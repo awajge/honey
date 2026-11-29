@@ -22,7 +22,7 @@ a win32 windowing library with no dependencies that utilizes a simple callback t
 ### features
  - multi-window support
  - custom cursor/icon support
- - dpi awareness w/ optional user dpi scaling (real pixel values)
+ - dpi awareness for vista+ w/ optional user dpi scaling
  - easy to use callback based event system
  - simple main loop for MULTIPLE windows (hny_window_valid())
  - ISO c99, std libs + windows.h, no compiler builtins, simple c++ support

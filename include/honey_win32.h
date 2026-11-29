@@ -124,6 +124,13 @@ typedef struct hny_event_t {
     } u;
 } hny_event_t;
 
+typedef enum hny_window_corner_type_t {
+    HNY_WINDOW_CORNER_DEFAULT       = 0,
+    HNY_WINDOW_CORNER_SHARP         = 1,
+    HNY_WINDOW_CORNER_ROUNDBIG      = 2,
+    HNY_WINDOW_CORNER_ROUNDSMALL    = 3
+} hny_window_corner_type_t;
+
 typedef struct hny_icon_t hny_icon_t;
 typedef struct hny_cursor_t hny_cursor_t;
 typedef struct hny_window_t hny_window_t;
@@ -156,6 +163,8 @@ float hny_window_dpi_scale(const hny_window_t* window);
 bool hny_window_rect(const hny_window_t* window, hny_rect_t* out);
 bool hny_cursor_pos(const hny_window_t* window, hny_vec2_t* out);
 bool hny_window_valid(const hny_window_t* window);
+
+void hny_window_set_corner(hny_window_t* window, hny_window_corner_type_t type);
 
 void* hny_window_hwnd(const hny_window_t* window);
 

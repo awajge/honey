@@ -13,11 +13,11 @@ typedef enum hny_debug_utils_message_severity_t {
 } hny_debug_utils_message_severity_t;
 
 typedef enum hny_debug_utils_message_type_flag_bit_t {
-    HNY_DEBUG_UTILS_MESSAGE_TYPE_FLAG_BIT_SENTINEL = 0u,
-    HNY_DEBUG_UTILS_MESSAGE_TYPE_FLAG_BIT_GENERAL = 1u << 0,
-    HNY_DEBUG_UTILS_MESSAGE_TYPE_FLAG_BIT_VALIDATION = 1u << 1,
-    HNY_DEBUG_UTILS_MESSAGE_TYPE_FLAG_BIT_PERFORMANCE = 1u << 2,
-    HNY_DEBUG_UTILS_MESSAGE_TYPE_FLAG_BIT_DEVICE_ADDRESS_BINDING = 1u << 3,
+    HNY_DEBUG_UTILS_MESSAGE_TYPE_FLAG_BIT_SENTINEL                  = 0u,
+    HNY_DEBUG_UTILS_MESSAGE_TYPE_FLAG_BIT_GENERAL                   = 1u << 0,
+    HNY_DEBUG_UTILS_MESSAGE_TYPE_FLAG_BIT_VALIDATION                = 1u << 1,
+    HNY_DEBUG_UTILS_MESSAGE_TYPE_FLAG_BIT_PERFORMANCE               = 1u << 2,
+    HNY_DEBUG_UTILS_MESSAGE_TYPE_FLAG_BIT_DEVICE_ADDRESS_BINDING    = 1u << 3,
 } hny_debug_utils_message_type_flag_bit_t;
 typedef uint32_t hny_debug_utils_message_type_flags_t;
 
