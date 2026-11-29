@@ -76,39 +76,7 @@ static LRESULT CALLBACK winproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             return 1;
         }
     
-        case WM_DPICHANGED: {
-            if (IsIconic(hwnd)) return 0;
 
-            RECT* sr = (RECT*) lParam;
-            if (IsZoomed(hwnd)) {
-                SetWindowPos(
-                    hwnd, NULL,
-                    sr->left, sr->top,
-                    sr->right - sr->left,
-                    sr->bottom - sr->top,
-                    SWP_NOZORDER | SWP_NOACTIVATE
-                );
-            } else {
-                RECT client;
-                GetClientRect(hwnd, &client);
-                RECT frame = {.left = 0, .right = client.right, .top = 0, .bottom = client.bottom};
-                AdjustWindowRectExForDpi(
-                    &frame,
-                    (DWORD) GetWindowLongPtrW(hwnd, GWL_STYLE), FALSE,
-                    (DWORD) GetWindowLongPtrW(hwnd, GWL_EXSTYLE), HIWORD(wParam)
-                );
-
-                SetWindowPos(
-                    hwnd, NULL,
-                    sr->left, sr->top,
-                    frame.right - frame.left,
-                    frame.bottom - frame.top,
-                    SWP_NOZORDER | SWP_NOACTIVATE
-                );
-            }
-            
-            return 0;
-        }
     }
 
     if (window && window->callback) switch (msg) {
@@ -287,6 +255,25 @@ static LRESULT CALLBACK winproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
+static void set_dpi_aware() {
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    if (!user32) return;
+    
+    // win10 1607/1703+ v2/v1
+    SetProcessDpiAwarenessContext_fn_t set_ctx_fn =
+        (SetProcessDpiAwarenessContext_fn_t) (void*) GetProcAddress(user32, "SetProcessDpiAwarenessContext");
+    if (set_ctx_fn) {
+        // check for v2/1 - access denied means the v has already been set
+        if (set_ctx_fn(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) return;
+        else if (GetLastError() == ERROR_ACCESS_DENIED) return;
+        if (set_ctx_fn(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE))    return;
+        else if (GetLastError() == ERROR_ACCESS_DENIED) return;
+    }
+
+
+
+}
+
 // ===== implementation
 
 // === icon
@@ -363,6 +350,8 @@ void hny_window_set_cursor(hny_window_t* window, hny_cursor_t* cur) {
 void hny_cursor_free(hny_cursor_t* cur) {
     if (cur) DestroyCursor(cur->hcursor), free(cur);
 }
+
+typedef BOOL (WINAPI *SetProcessDpiAwarenessContext_fn_t)(DPI_AWARENESS_CONTEXT);
 
 // === window
 bool hny_win32_init(void) {

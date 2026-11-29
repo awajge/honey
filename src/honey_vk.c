@@ -636,15 +636,14 @@ void hny_device_destroy(hny_device_t* device) {
     }
 }
 
-// ==========  ========== //
+// ========== hny_surface_khr_t (VkSurfaceKHR) ========== //
 struct hny_surface_khr_t {
     hny_instance_t* instance;
-    hny_window_t* window;
     VkSurfaceKHR vk_surface_khr;
 };
 
-hny_surface_khr_t* hny_surface_khr_create(hny_instance_t* instance, hny_window_t* window) {
-    if (!instance || !window)
+hny_surface_khr_t* hny_surface_khr_create(hny_instance_t* instance, void* hwnd) {
+    if (!instance || !hwnd)
         return NULL;
     
     VkResult vk_result;
@@ -653,18 +652,16 @@ hny_surface_khr_t* hny_surface_khr_create(hny_instance_t* instance, hny_window_t
     if (!surface_khr)
         goto cleanup;
 
-    HWND hwnd = (HWND) hny_window_hwnd(window);
     if (!hwnd)
         goto cleanup;
     VkWin32SurfaceCreateInfoKHR surface_create_info_khr = {
         .sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR,
-        .hwnd = hwnd,
+        .hwnd = (HWND) hwnd,
         .hinstance = (HINSTANCE) GetWindowLongPtrW((HWND) hwnd, GWLP_HINSTANCE),
     };
 
     *surface_khr = (hny_surface_khr_t) {
-        .instance = instance,
-        .window = window
+        .instance = instance
     };
 
     vk_result = instance->vk_instance_table.vkCreateWin32SurfaceKHR(
@@ -692,6 +689,125 @@ void hny_surface_khr_destroy(hny_surface_khr_t* surface_khr) {
         );
         free(surface_khr);
     }
+}
+
+// ========== ========== //
+
+void* newfunc(hny_physical_device_t* physical_device, hny_surface_khr_t* surface_khr) {
+    if (!physical_device || !surface_khr)
+        return NULL;
+
+    VkResult vk_result;
+
+    VkSurfaceFormat2KHR* surface_formats_khr = NULL;
+    VkPresentModeKHR* present_modes_khr = NULL;
+
+    VkPhysicalDeviceSurfaceInfo2KHR physical_device_surface_info = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR,
+        .surface = surface_khr->vk_surface_khr,
+        .pNext = NULL
+    };
+
+    VkSurfaceCapabilities2KHR surface_capabilities_khr = {
+        .sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR,
+        .surfaceCapabilities = {0}, // querying for this field
+        .pNext = NULL
+    };
+
+    vk_result = physical_device->instance->vk_instance_table.vkGetPhysicalDeviceSurfaceCapabilities2KHR(
+        physical_device->vk_physical_device,
+        &physical_device_surface_info,
+        &surface_capabilities_khr
+    );
+    if (vk_result != VK_SUCCESS)
+        goto cleanup;
+
+    // get surface formats
+    u32 surface_format_khr_count = 0;
+    vk_result = physical_device->instance->vk_instance_table.vkGetPhysicalDeviceSurfaceFormats2KHR(
+        physical_device->vk_physical_device,
+        &physical_device_surface_info,
+        &surface_format_khr_count,
+        NULL
+    );
+    if (vk_result != VK_SUCCESS)
+        goto cleanup;
+    if (!surface_format_khr_count)
+        goto cleanup;
+    surface_formats_khr = malloc(surface_format_khr_count * sizeof *surface_formats_khr);
+    if (!surface_formats_khr)
+        goto cleanup;
+    vk_result = physical_device->instance->vk_instance_table.vkGetPhysicalDeviceSurfaceFormats2KHR(
+        physical_device->vk_physical_device,
+        &physical_device_surface_info,
+        &surface_format_khr_count,
+        surface_formats_khr
+    );
+    if (vk_result != VK_SUCCESS)
+        goto cleanup;
+    
+    // get present modes
+    u32 present_mode_khr_count = 0;
+    vk_result = physical_device->instance->vk_instance_table.vkGetPhysicalDeviceSurfacePresentModesKHR(
+        physical_device->vk_physical_device,
+        surface_khr->vk_surface_khr,
+        &present_mode_khr_count,
+        NULL
+    );
+    if (vk_result != VK_SUCCESS)
+        goto cleanup;
+    if (!present_mode_khr_count)
+        goto cleanup;
+    present_modes_khr = malloc(present_mode_khr_count * sizeof *present_modes_khr);
+    if (!present_modes_khr)
+        goto cleanup;
+    vk_result = physical_device->instance->vk_instance_table.vkGetPhysicalDeviceSurfacePresentModesKHR(
+        physical_device->vk_physical_device,
+        surface_khr->vk_surface_khr,
+        &present_mode_khr_count,
+        present_modes_khr
+    );
+    if (vk_result != VK_SUCCESS)
+        goto cleanup;
+
+    // choosing swap surface format
+    VkSurfaceFormat2KHR best_surface_format_khr = surface_formats_khr[0];
+    for (u32 i = 0; i < surface_format_khr_count; ++i) {
+        if (
+            surface_formats_khr[i].surfaceFormat.format == VK_FORMAT_B8G8R8A8_SRGB ||
+            surface_formats_khr[i].surfaceFormat.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR
+        ) {
+            best_surface_format_khr = surface_formats_khr[i];
+            break;
+        }
+    }
+
+    /*
+     * presentmode types:
+     * immediate - no vsync, uncapped
+     * fifo - frames in flight, vsync - only one guaranteed to be available
+     * fiforelaxed - vsync w/ immediate for late frames
+     * mailbox - vsync w/ high fps latency reduction
+     */
+    VkPresentModeKHR best_present_mode_khr = VK_PRESENT_MODE_FIFO_KHR;
+    for (u32 i = 0; i < present_modes_khr; ++i) {
+        if (present_modes_khr[i] == VK_PRESENT_MODE_MAILBOX_KHR) {
+            best_present_mode_khr = VK_PRESENT_MODE_MAILBOX_KHR;
+            break;
+        }
+    }
+
+    VkExtent2D extent;
+    // surface dictates fixed extent
+    if (surface_capabilities_khr.surfaceCapabilities.currentExtent.width != UINT32_MAX)
+        extent = surface_capabilities_khr.surfaceCapabilities.currentExtent;
+
+    // TODO
+
+    cleanup:
+        free(surface_formats_khr);
+        free(present_modes_khr);
+        return NULL;
 }
 
 bool hny_vk_init(void) {

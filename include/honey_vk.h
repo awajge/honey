@@ -1,8 +1,6 @@
 #ifndef HONEY_VK_H
 #define HONEY_VK_H
 
-#include "honey_win32.h"
-
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -45,7 +43,7 @@ hny_debug_utils_messenger_t* hny_debug_utils_messenger_create(
 );
 hny_physical_device_t* hny_physical_device_create(hny_instance_t* instance);
 hny_device_t* hny_device_create(hny_physical_device_t* physical_device);
-hny_surface_khr_t* hny_surface_khr_create(hny_instance_t* instance, hny_window_t* window);
+hny_surface_khr_t* hny_surface_khr_create(hny_instance_t* instance, void* hwnd);
 
 void hny_instance_destroy(hny_instance_t* instance);
 void hny_debug_utils_messenger_destroy(hny_debug_utils_messenger_t* debug_utils_messenger);
