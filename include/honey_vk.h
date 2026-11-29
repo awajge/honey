@@ -32,6 +32,7 @@ typedef struct hny_debug_utils_messenger_t hny_debug_utils_messenger_t;
 typedef struct hny_physical_device_t hny_physical_device_t;
 typedef struct hny_device_t hny_device_t;
 typedef struct hny_surface_khr_t hny_surface_khr_t;
+typedef struct hny_swapchain_khr_t hny_swapchain_khr_t;
 
 hny_instance_t* hny_instance_create(
     const char* application_name,
@@ -44,12 +45,14 @@ hny_debug_utils_messenger_t* hny_debug_utils_messenger_create(
 hny_physical_device_t* hny_physical_device_create(hny_instance_t* instance);
 hny_device_t* hny_device_create(hny_physical_device_t* physical_device);
 hny_surface_khr_t* hny_surface_khr_create(hny_instance_t* instance, void* hwnd);
+hny_swapchain_khr_t* hny_swapchain_khr_create(hny_device_t* device, hny_surface_khr_t* surface_khr, uint32_t width, uint32_t height);
 
 void hny_instance_destroy(hny_instance_t* instance);
 void hny_debug_utils_messenger_destroy(hny_debug_utils_messenger_t* debug_utils_messenger);
 void hny_physical_device_destroy(hny_physical_device_t* physical_device);
 void hny_device_destroy(hny_device_t* device);
 void hny_surface_khr_destroy(hny_surface_khr_t* surface_khr);
+void hny_swapchain_khr_destroy(hny_swapchain_khr_t* swapchain_khr);
 
 bool hny_vk_init(void);
 

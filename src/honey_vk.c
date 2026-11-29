@@ -27,7 +27,8 @@ static const uint32_t validation_layer_count = sizeof validation_layers / sizeof
 static const char* const extensions[] = {
     VK_EXT_DEBUG_UTILS_EXTENSION_NAME,
     VK_KHR_SURFACE_EXTENSION_NAME,
-    VK_KHR_WIN32_SURFACE_EXTENSION_NAME
+    VK_KHR_WIN32_SURFACE_EXTENSION_NAME,
+    VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME
 };
 static const uint32_t extension_count = sizeof extensions / sizeof *extensions;
 
@@ -195,10 +196,16 @@ void hny_instance_destroy(hny_instance_t* instance) {
     }
 }
 
-// ========== hny_debug_utils_messenger_callback_fn_t (PFN_vkDebugUtilsMessengerCallbackEXT) ========== //
-typedef struct hny_debug_utils_messenger_callback_wrapper_t {
+// ========== hny_debug_utils_messenger_t (VkDebugUtilsMessengerEXT) ========== //
+/*
+ * vk_instance: the instance the vk_debug... is tied to (max 1)
+ * vk_debug...: the actual messenger (instances can have multiple) 
+ */
+struct hny_debug_utils_messenger_t {
+    hny_instance_t* instance;
     hny_debug_utils_messenger_callback_fn_t debug_utils_messenger_callback;
-} hny_debug_utils_messenger_callback_wrapper_t;
+    VkDebugUtilsMessengerEXT vk_debug_utils_messenger;
+};
 
 /**
  * currently only gives bacak the callback data's message
@@ -247,21 +254,10 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(VkDebugUtilsMessageSeverity
     message = vk_pCallbackData->pMessage;
 
     if (vk_pUserData)
-        ((hny_debug_utils_messenger_callback_wrapper_t*) vk_pUserData)->debug_utils_messenger_callback(severity, type, message);
+        ((hny_debug_utils_messenger_t*) vk_pUserData)->debug_utils_messenger_callback(severity, type, message);
     // don't abort the operation that triggered the callback
     return VK_FALSE;
 }
-
-// ========== hny_debug_utils_messenger_t (VkDebugUtilsMessengerEXT) ========== //
-/*
- * vk_instance: the instance the vk_debug... is tied to (max 1)
- * vk_debug...: the actual messenger (instances can have multiple) 
- */
-struct hny_debug_utils_messenger_t {
-    hny_instance_t* instance;
-    hny_debug_utils_messenger_callback_wrapper_t debug_utils_messenger_callback_wrapper;
-    VkDebugUtilsMessengerEXT vk_debug_utils_messenger;
-};
 
 /*
  * creates a hny_debug_utils_messenger_t with:
@@ -283,7 +279,7 @@ hny_debug_utils_messenger_t* hny_debug_utils_messenger_create(
     if (!debug_utils_messenger)
         return NULL;
 
-    debug_utils_messenger->debug_utils_messenger_callback_wrapper.debug_utils_messenger_callback = debug_utils_messenger_callback;
+    debug_utils_messenger->debug_utils_messenger_callback = debug_utils_messenger_callback;  
 
     // hardcoded
     VkDebugUtilsMessageSeverityFlagsEXT severity_flags = (
@@ -304,7 +300,7 @@ hny_debug_utils_messenger_t* hny_debug_utils_messenger_create(
         .messageSeverity = severity_flags,
         .messageType = message_type_flags,
         .pfnUserCallback = debug_callback,
-        .pUserData = &debug_utils_messenger->debug_utils_messenger_callback_wrapper
+        .pUserData = debug_utils_messenger
     };
     
     vk_result = instance->vk_instance_table.vkCreateDebugUtilsMessengerEXT(
@@ -692,15 +688,30 @@ void hny_surface_khr_destroy(hny_surface_khr_t* surface_khr) {
 }
 
 // ========== ========== //
+struct hny_swapchain_khr_t {
+    hny_device_t* device;
+    VkSwapchainKHR vk_swapchain_khr;
+    VkSurfaceFormat2KHR vk_surface_format;
+    VkExtent2D vk_extent;
+    VkImage* vk_images;
+    u32 vk_image_count;
+};
 
-void* newfunc(hny_physical_device_t* physical_device, hny_surface_khr_t* surface_khr) {
-    if (!physical_device || !surface_khr)
+hny_swapchain_khr_t* hny_swapchain_khr_create(hny_device_t* device, hny_surface_khr_t* surface_khr, uint32_t width, uint32_t height) {
+    if (!device || !surface_khr)
         return NULL;
+
+    hny_swapchain_khr_t* swapchain_khr = calloc(1, sizeof *swapchain_khr);
+    if (!swapchain_khr)
+        return NULL;
+
+    hny_physical_device_t* physical_device = device->physical_device;
 
     VkResult vk_result;
 
     VkSurfaceFormat2KHR* surface_formats_khr = NULL;
     VkPresentModeKHR* present_modes_khr = NULL;
+    VkImage* swapchain_images = NULL;
 
     VkPhysicalDeviceSurfaceInfo2KHR physical_device_surface_info = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR,
@@ -737,6 +748,13 @@ void* newfunc(hny_physical_device_t* physical_device, hny_surface_khr_t* surface
     surface_formats_khr = malloc(surface_format_khr_count * sizeof *surface_formats_khr);
     if (!surface_formats_khr)
         goto cleanup;
+    for (u32 i = 0; i < surface_format_khr_count; ++i) {
+        surface_formats_khr[i] = (VkSurfaceFormat2KHR) {
+            .sType = VK_STRUCTURE_TYPE_SURFACE_FORMAT_2_KHR,
+            .surfaceFormat = {0},
+            .pNext = NULL 
+        };
+    }
     vk_result = physical_device->instance->vk_instance_table.vkGetPhysicalDeviceSurfaceFormats2KHR(
         physical_device->vk_physical_device,
         &physical_device_surface_info,
@@ -754,9 +772,7 @@ void* newfunc(hny_physical_device_t* physical_device, hny_surface_khr_t* surface
         &present_mode_khr_count,
         NULL
     );
-    if (vk_result != VK_SUCCESS)
-        goto cleanup;
-    if (!present_mode_khr_count)
+    if (vk_result != VK_SUCCESS || !present_mode_khr_count)
         goto cleanup;
     present_modes_khr = malloc(present_mode_khr_count * sizeof *present_modes_khr);
     if (!present_modes_khr)
@@ -774,7 +790,7 @@ void* newfunc(hny_physical_device_t* physical_device, hny_surface_khr_t* surface
     VkSurfaceFormat2KHR best_surface_format_khr = surface_formats_khr[0];
     for (u32 i = 0; i < surface_format_khr_count; ++i) {
         if (
-            surface_formats_khr[i].surfaceFormat.format == VK_FORMAT_B8G8R8A8_SRGB ||
+            surface_formats_khr[i].surfaceFormat.format == VK_FORMAT_B8G8R8A8_SRGB &&
             surface_formats_khr[i].surfaceFormat.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR
         ) {
             best_surface_format_khr = surface_formats_khr[i];
@@ -797,17 +813,128 @@ void* newfunc(hny_physical_device_t* physical_device, hny_surface_khr_t* surface
         }
     }
 
-    VkExtent2D extent;
     // surface dictates fixed extent
+    VkExtent2D extent = {0};
     if (surface_capabilities_khr.surfaceCapabilities.currentExtent.width != UINT32_MAX)
         extent = surface_capabilities_khr.surfaceCapabilities.currentExtent;
+    else {
+        width = width < surface_capabilities_khr.surfaceCapabilities.minImageExtent.width
+            ? surface_capabilities_khr.surfaceCapabilities.minImageExtent.width
+            : width > surface_capabilities_khr.surfaceCapabilities.maxImageExtent.width
+                ? surface_capabilities_khr.surfaceCapabilities.maxImageExtent.width
+                : width;
+        height = height < surface_capabilities_khr.surfaceCapabilities.minImageExtent.height
+            ? surface_capabilities_khr.surfaceCapabilities.minImageExtent.height
+            : height > surface_capabilities_khr.surfaceCapabilities.maxImageExtent.height
+                ? surface_capabilities_khr.surfaceCapabilities.maxImageExtent.height
+                : height;
+        extent = (VkExtent2D) {
+            .width = width,
+            .height = height
+        };
+    }
+    
+    // request at least 3 images
+    u32 min_image_count = surface_capabilities_khr.surfaceCapabilities.minImageCount < 3
+        ? 3 
+        : surface_capabilities_khr.surfaceCapabilities.minImageCount;
+    if (
+        surface_capabilities_khr.surfaceCapabilities.maxImageCount > 0 &&
+        surface_capabilities_khr.surfaceCapabilities.maxImageCount < min_image_count
+    )
+        min_image_count = surface_capabilities_khr.surfaceCapabilities.maxImageCount;
 
-    // TODO
+    /*
+     * creating the swapchain. for info on magic #s, visit
+     * https://docs.vulkan.org/tutorial/latest/03_Drawing_a_triangle/01_Presentation/01_Swap_chain.html
+     */
+    VkImageUsageFlags image_usage_flags = (
+        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+    );
+    VkSwapchainCreateInfoKHR swapchain_create_info_khr = {
+        .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
+        .surface = surface_khr->vk_surface_khr,
+        .minImageCount = min_image_count,
+        .imageFormat = best_surface_format_khr.surfaceFormat.format,
+        .imageColorSpace = best_surface_format_khr.surfaceFormat.colorSpace,
+        .imageExtent = extent,
+        .imageArrayLayers = 1,
+        .imageUsage = image_usage_flags,
+        .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
+        .preTransform = surface_capabilities_khr.surfaceCapabilities.currentTransform,
+        .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
+        .presentMode = best_present_mode_khr,
+        .oldSwapchain = VK_NULL_HANDLE, // TODO: look into this
+        .clipped = VK_TRUE,
+        .pNext = NULL
+    };
+
+    vk_result = device->vk_device_table.vkCreateSwapchainKHR(
+        device->vk_device,
+        &swapchain_create_info_khr,
+        NULL,
+        &swapchain_khr->vk_swapchain_khr
+    );
+    if (vk_result != VK_SUCCESS)
+        goto cleanup;
+
+    u32 swapchain_image_count = 0;
+    vk_result = device->vk_device_table.vkGetSwapchainImagesKHR(
+        device->vk_device,
+        swapchain_khr->vk_swapchain_khr,
+        &swapchain_image_count,
+        NULL
+    );
+    if (vk_result != VK_SUCCESS || !swapchain_image_count)
+        goto cleanup;
+    swapchain_images = malloc(swapchain_image_count * sizeof *swapchain_images);
+    if (!swapchain_images)
+        goto cleanup;
+    vk_result = device->vk_device_table.vkGetSwapchainImagesKHR(
+        device->vk_device,
+        swapchain_khr->vk_swapchain_khr,
+        &swapchain_image_count,
+        swapchain_images
+    );
+    if (vk_result != VK_SUCCESS)
+        goto cleanup;
+
+    *swapchain_khr = (hny_swapchain_khr_t) {
+        .device = device,
+        .vk_swapchain_khr = swapchain_khr->vk_swapchain_khr,
+        .vk_extent = extent,
+        .vk_surface_format = best_surface_format_khr,
+        .vk_images = swapchain_images,
+        .vk_image_count = swapchain_image_count
+    };
+
+    free(surface_formats_khr);
+    free(present_modes_khr);
+    return swapchain_khr;
 
     cleanup:
+        device->vk_device_table.vkDestroySwapchainKHR(
+            device->vk_device,
+            swapchain_khr->vk_swapchain_khr,
+            NULL
+        );
+        free(swapchain_khr);
         free(surface_formats_khr);
         free(present_modes_khr);
+        free(swapchain_images);
         return NULL;
+}
+
+void hny_swapchain_khr_destroy(hny_swapchain_khr_t* swapchain_khr) {
+    if (swapchain_khr) {
+        swapchain_khr->device->vk_device_table.vkDestroySwapchainKHR(
+            swapchain_khr->device->vk_device,
+            swapchain_khr->vk_swapchain_khr,
+            NULL
+        );
+        free(swapchain_khr->vk_images);
+        free(swapchain_khr);
+    }
 }
 
 bool hny_vk_init(void) {
