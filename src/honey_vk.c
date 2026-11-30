@@ -687,7 +687,7 @@ void hny_surface_khr_destroy(hny_surface_khr_t* surface_khr) {
     }
 }
 
-// ========== ========== //
+// ========== hny_swapchain_khr_t (VkSwapchainKHR, VkSurfaceFormat2KHR, VkExtent2D, VkImage*, VkImageView*) ========== //
 struct hny_swapchain_khr_t {
     hny_device_t* device;
     VkSwapchainKHR vk_swapchain_khr;
@@ -695,6 +695,8 @@ struct hny_swapchain_khr_t {
     VkExtent2D vk_extent;
     VkImage* vk_images;
     u32 vk_image_count;
+    VkImageView* vk_image_views;
+    u32 vk_image_view_count;
 };
 
 hny_swapchain_khr_t* hny_swapchain_khr_create(hny_device_t* device, hny_surface_khr_t* surface_khr, uint32_t width, uint32_t height) {
@@ -712,6 +714,7 @@ hny_swapchain_khr_t* hny_swapchain_khr_create(hny_device_t* device, hny_surface_
     VkSurfaceFormat2KHR* surface_formats_khr = NULL;
     VkPresentModeKHR* present_modes_khr = NULL;
     VkImage* swapchain_images = NULL;
+    VkImageView* swapchain_image_views = NULL;
 
     VkPhysicalDeviceSurfaceInfo2KHR physical_device_surface_info = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR,
@@ -899,13 +902,53 @@ hny_swapchain_khr_t* hny_swapchain_khr_create(hny_device_t* device, hny_surface_
     if (vk_result != VK_SUCCESS)
         goto cleanup;
 
+    /*
+     * see https://docs.vulkan.org/tutorial/latest/03_Drawing_a_triangle/01_Presentation/02_Image_views.html
+     */
+    VkImageViewCreateInfo swapchain_image_view_create_info = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+        .viewType = VK_IMAGE_VIEW_TYPE_2D,
+        .format = best_surface_format_khr.surfaceFormat.format,
+        .components = {
+            .r = VK_COMPONENT_SWIZZLE_IDENTITY,
+            .g = VK_COMPONENT_SWIZZLE_IDENTITY,
+            .b = VK_COMPONENT_SWIZZLE_IDENTITY,
+            .a = VK_COMPONENT_SWIZZLE_IDENTITY
+        },
+        .subresourceRange = {
+            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+            .baseMipLevel = 0,
+            .levelCount = 1,
+            .baseArrayLayer = 0,
+            .layerCount = 1
+        }
+    };
+
+    u32 swapchain_image_view_count = swapchain_image_count;
+    swapchain_image_views = malloc(swapchain_image_count * sizeof *swapchain_image_views);
+    if (!swapchain_image_views)
+        goto cleanup;
+    for (u32 i = 0; i < swapchain_image_count; ++i) {
+        swapchain_image_view_create_info.image = swapchain_images[i];
+        vk_result = device->vk_device_table.vkCreateImageView(
+            device->vk_device,
+            &swapchain_image_view_create_info,
+            NULL,
+            &swapchain_image_views[i]
+        );
+        if (vk_result != VK_SUCCESS)
+            goto cleanup;
+    }
+
     *swapchain_khr = (hny_swapchain_khr_t) {
         .device = device,
         .vk_swapchain_khr = swapchain_khr->vk_swapchain_khr,
         .vk_extent = extent,
         .vk_surface_format = best_surface_format_khr,
         .vk_images = swapchain_images,
-        .vk_image_count = swapchain_image_count
+        .vk_image_count = swapchain_image_count,
+        .vk_image_views = swapchain_khr->vk_image_views,
+        .vk_image_view_count = swapchain_image_view_count
     };
 
     free(surface_formats_khr);
@@ -922,6 +965,7 @@ hny_swapchain_khr_t* hny_swapchain_khr_create(hny_device_t* device, hny_surface_
         free(surface_formats_khr);
         free(present_modes_khr);
         free(swapchain_images);
+        free(swapchain_image_views);
         return NULL;
 }
 
@@ -933,6 +977,7 @@ void hny_swapchain_khr_destroy(hny_swapchain_khr_t* swapchain_khr) {
             NULL
         );
         free(swapchain_khr->vk_images);
+        free(swapchain_khr->vk_image_views);
         free(swapchain_khr);
     }
 }
