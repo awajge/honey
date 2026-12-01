@@ -5,20 +5,17 @@
 #include <stdint.h>
 
 typedef struct hny_instance_t hny_instance_t;
-typedef struct hny_physical_device_t hny_physical_device_t;
 typedef struct hny_device_t hny_device_t;
 typedef struct hny_surface_t hny_surface_t;
 typedef struct hny_swapchain_t hny_swapchain_t;
 
 hny_instance_t* hny_instance_create(const char* name, uint32_t variant, uint32_t major, uint32_t minor, uint32_t patch);
-hny_physical_device_t* hny_physical_device_create(hny_instance_t* instance);
-hny_device_t* hny_device_create(hny_physical_device_t* physical_device);
+hny_device_t* hny_device_create(hny_instance_t* instance);
 hny_surface_t* hny_surface_create(hny_instance_t* instance, void* hwnd);
-hny_swapchain_t* hny_swapchain_create(hny_device_t* device, hny_surface_t* surface_khr, uint32_t width, uint32_t height);
+hny_swapchain_t* hny_swapchain_create(hny_device_t* physical_device, hny_surface_t* surface, uint32_t width, uint32_t height);
 
 void hny_instance_destroy(hny_instance_t* instance);
-void hny_physical_device_destroy(hny_physical_device_t* physical_device);
-void hny_device_destroy(hny_device_t* device);
+void hny_device_destroy(hny_device_t* physical_device);
 void hny_surface_destroy(hny_surface_t* surface_khr);
 void hny_swapchain_destroy(hny_swapchain_t* swapchain_khr);
 
