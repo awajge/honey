@@ -84,6 +84,16 @@ static inline u32 clamp_u32(u32 val, u32 hi, u32 lo) {
     return val < lo ? lo : val > hi ? hi : val;
 }
 
+static inline hny_processor_type_t switch_processor_type(VkPhysicalDeviceType type) {
+    switch (type) {
+        case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:      return HNY_PROCESSOR_TYPE_GPU_DISCRETE;
+        case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:    return HNY_PROCESSOR_TYPE_GPU_INTEGRATED;
+        case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:       return HNY_PROCESSOR_TYPE_GPU_VIRTUAL;
+        case VK_PHYSICAL_DEVICE_TYPE_CPU:               return HNY_PROCESSOR_TYPE_CPU;
+        default:                                        return 0;
+    }
+}
+
 // ========== hny_instance_t (VkInstance, VolkInstanceTable) ========== //
 struct hny_instance_t {
     VkInstance vk_instance;
@@ -235,7 +245,7 @@ void hny_instance_destroy(hny_instance_t* instance) {
 
 // ========== hny_device_t (VkPhysicalDevice, VkDevice, VkQueue, VolkDeviceTable) ========== //
 struct hny_device_t {
-    hny_instance_t* instance;
+    const hny_instance_t* instance;
     VkPhysicalDevice vk_physical_device;
     VkDevice vk_device;
     VkQueue vk_queue;
@@ -243,7 +253,7 @@ struct hny_device_t {
     struct VolkDeviceTable vk_device_table;
 };
 
-hny_device_t* hny_device_create(hny_instance_t* instance) {
+hny_device_t* hny_device_create(const hny_instance_t* instance, hny_processor_type_t pref) {
     if (!instance)
         return NULL;
 
@@ -268,10 +278,10 @@ hny_device_t* hny_device_create(hny_instance_t* instance) {
     if (result != VK_SUCCESS)
         goto cleanup;
 
-    u32 best_physical_device_type_score = 0;
-    u64 best_physical_device_vram_score = 0;
-    u32 best_queue_family_index         = UINT32_MAX;
-    u32 best_physical_device_index      = UINT32_MAX;
+    hny_processor_type_t best_physical_device_type = 0;
+    u64 best_physical_device_vram                   = 0;
+    u32 best_queue_family_index                     = UINT32_MAX;
+    u32 best_physical_device_index                  = UINT32_MAX;
     for (u32 i = 0; i < physical_device_count; ++i) {
         VkExtensionProperties* device_extension_properties       = NULL;
         VkQueueFamilyProperties2* device_queue_family_properties = NULL;
@@ -379,16 +389,9 @@ hny_device_t* hny_device_create(hny_instance_t* instance) {
         goto skip_physical_device;
         valid_queue_family_found:;
 
-        // ===== score physical device (GPU type, VRAM)
-        u32 physical_device_type_score = 0;
-        u64 physical_device_vram_score = 0;
-        switch (physical_device_properties.properties.deviceType) {
-            case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:      physical_device_type_score += 1000; break;
-            case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:    physical_device_type_score += 500;  break;
-            case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:       physical_device_type_score += 250;  break;
-            case VK_PHYSICAL_DEVICE_TYPE_CPU:               physical_device_type_score += 100;  break;
-            default:                                                                            break;
-        }
+        // ===== evaluate physical device (GPU type, VRAM)
+        hny_processor_type_t physical_device_type = switch_processor_type(physical_device_properties.properties.deviceType);
+        u64 physical_device_vram = 0;
 
         VkPhysicalDeviceMemoryProperties2 physical_device_memory_property = {
             .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2,
@@ -399,17 +402,17 @@ hny_device_t* hny_device_create(hny_instance_t* instance) {
         );
         for (u32 j = 0; j < physical_device_memory_property.memoryProperties.memoryHeapCount; ++j)
             if (physical_device_memory_property.memoryProperties.memoryHeaps[j].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
-                physical_device_vram_score += physical_device_memory_property.memoryProperties.memoryHeaps[j].size;
-
-        if (
-            (physical_device_type_score > best_physical_device_type_score) || 
-            (
-                physical_device_type_score == best_physical_device_type_score &&
-                physical_device_vram_score > best_physical_device_vram_score
-            )
+                physical_device_vram += physical_device_memory_property.memoryProperties.memoryHeaps[j].size;
+    
+        if ((best_physical_device_index == UINT32_MAX) ||
+            ((physical_device_type == pref) && !(best_physical_device_type == pref)) ||
+            ((physical_device_type == pref) == (best_physical_device_type == pref) &&
+             (physical_device_type > best_physical_device_type ||
+             (physical_device_type == best_physical_device_type &&
+              physical_device_vram > best_physical_device_vram)))
         ) {
-            best_physical_device_type_score = physical_device_type_score;
-            best_physical_device_vram_score = physical_device_vram_score;
+            best_physical_device_type = physical_device_type;
+            best_physical_device_vram = physical_device_vram;
             best_queue_family_index = queue_family_index;
             best_physical_device_index = i;
         }
@@ -421,7 +424,7 @@ hny_device_t* hny_device_create(hny_instance_t* instance) {
     
     if (best_physical_device_index == UINT32_MAX)
         goto cleanup;
-
+    
     hny_device->instance = instance;
     hny_device->vk_physical_device = physical_devices[best_physical_device_index];
     hny_device->queue_family_index = best_queue_family_index;
@@ -511,11 +514,11 @@ void hny_device_destroy(hny_device_t* device) {
 
 // ========== hny_surface_khr_t (VkSurfaceKHR) ========== //
 struct hny_surface_t {
-    hny_instance_t* instance;
+    const hny_instance_t* instance;
     VkSurfaceKHR vk_surface;
 };
 
-hny_surface_t* hny_surface_create(hny_instance_t* instance, void* hwnd) {
+hny_surface_t* hny_surface_create(const hny_instance_t* instance, void* hwnd) {
     if (!instance || !hwnd)
         return NULL;
     
@@ -566,7 +569,8 @@ void hny_surface_destroy(hny_surface_t* surface) {
 
 // ========== hny_swapchain_t (VkSwapchainKHR, VkSurfaceFormat2KHR, VkExtent2D, VkImage*, VkImageView*) ========== //
 struct hny_swapchain_t {
-    hny_device_t* device;
+    const hny_device_t* device;
+    const hny_surface_t* surface;
     VkSwapchainKHR vk_swapchain;
     VkSurfaceFormatKHR vk_surface_format;
     VkExtent2D vk_extent;
@@ -576,11 +580,11 @@ struct hny_swapchain_t {
 };
 
 hny_swapchain_t* hny_swapchain_create(
-    hny_device_t* device,
-    hny_surface_t* surface,
+    const hny_device_t* device,
+    const hny_surface_t* surface,
     uint32_t width,
     uint32_t height,
-    hny_present_mode_t preferred
+    hny_present_mode_t pref
 ) {
     if (!device || !surface)
         return NULL;
@@ -674,14 +678,14 @@ hny_swapchain_t* hny_swapchain_create(
     VkPresentModeKHR best_present_mode = VK_PRESENT_MODE_FIFO_KHR;
     bool mailbox_found = false;
     for (u32 i = 0; i < present_mode_count; ++i) {
-        if (present_modes[i] == (VkPresentModeKHR) preferred) {
+        if (present_modes[i] == (VkPresentModeKHR) pref) {
             best_present_mode = present_modes[i];
             goto present_mode_found;
         } else if (present_modes[i] == VK_PRESENT_MODE_MAILBOX_KHR) {
             mailbox_found = true;
         }
     }
-    if (preferred == HNY_PRESENT_MODE_IMMEDIATE && mailbox_found)
+    if (pref == HNY_PRESENT_MODE_IMMEDIATE && mailbox_found)
         best_present_mode = VK_PRESENT_MODE_MAILBOX_KHR;
     present_mode_found:;
 
@@ -805,6 +809,7 @@ hny_swapchain_t* hny_swapchain_create(
     }
 
     hny_swapchain->device = device;
+    hny_swapchain->surface = surface;
     hny_swapchain->vk_surface_format = best_surface_format;
     hny_swapchain->vk_extent = extent;
     hny_swapchain->vk_images = swapchain_images;
