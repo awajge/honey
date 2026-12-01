@@ -3,8 +3,6 @@
 #define VOLK_IMPLEMENTATION
 #define WIN32_LEAN_AND_MEAN
 
-#define NDEBUG
-
 #ifndef NDEBUG
     #define HNY_VALIDATION
 #endif
@@ -31,7 +29,6 @@ static const char* const required_extensions[] = {
 #endif
     VK_KHR_SURFACE_EXTENSION_NAME,
     VK_KHR_WIN32_SURFACE_EXTENSION_NAME,
-    VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME
 };
 static const u32 required_extension_count = sizeof required_extensions / sizeof *required_extensions;
 
@@ -81,6 +78,11 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(
 
 static VkDebugUtilsMessengerCreateInfoEXT debug_utils_messenger_create_info;
 #endif
+
+// ========== helpers ========== //
+static inline u32 clamp_u32(u32 val, u32 hi, u32 lo) {
+    return val < lo ? lo : val > hi ? hi : val;
+}
 
 // ========== hny_instance_t (VkInstance, VolkInstanceTable) ========== //
 struct hny_instance_t {
@@ -566,15 +568,21 @@ void hny_surface_destroy(hny_surface_t* surface) {
 struct hny_swapchain_t {
     hny_device_t* device;
     VkSwapchainKHR vk_swapchain;
-    VkSurfaceFormat2KHR vk_surface_format;
+    VkSurfaceFormatKHR vk_surface_format;
     VkExtent2D vk_extent;
     VkImage* vk_images;
     VkImageView* vk_image_views;
     u32 vk_image_count;
 };
 
-hny_swapchain_t* hny_swapchain_create(hny_device_t* device, hny_surface_t* surface, uint32_t width, uint32_t height) {
-    if (!device || !surface || (!width || !height))
+hny_swapchain_t* hny_swapchain_create(
+    hny_device_t* device,
+    hny_surface_t* surface,
+    uint32_t width,
+    uint32_t height,
+    hny_present_mode_t preferred
+) {
+    if (!device || !surface)
         return NULL;
 
     bool fail       = true;
@@ -584,13 +592,13 @@ hny_swapchain_t* hny_swapchain_create(hny_device_t* device, hny_surface_t* surfa
     if (!hny_swapchain)
         return NULL;
 
-    VkSurfaceFormat2KHR* surface_formats    = NULL;
-    VkPresentModeKHR* present_modes         = NULL;
-    VkImage* swapchain_images               = NULL;
-    VkImageView* swapchain_image_views      = NULL;
-    u32 surface_format_count                = 0;
-    u32 present_mode_count                  = 0;
-    u32 swapchain_image_count               = 0;
+    VkSurfaceFormatKHR* surface_formats = NULL;
+    VkPresentModeKHR* present_modes     = NULL;
+    VkImage* swapchain_images           = NULL;
+    VkImageView* swapchain_image_views  = NULL;
+    u32 surface_format_count            = 0;
+    u32 present_mode_count              = 0;
+    u32 swapchain_image_count           = 0;
 
     // ===== verify queue family supports surface sanity check
     VkBool32 surface_supported = VK_FALSE;
@@ -604,15 +612,9 @@ hny_swapchain_t* hny_swapchain_create(hny_device_t* device, hny_surface_t* surfa
         goto cleanup;
 
     // ===== choose the first RGBA8 nonlinear SRGB swapchain surface
-    VkPhysicalDeviceSurfaceInfo2KHR physical_device_surface_info = {
-        .sType      = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR,
-        .pNext      = NULL,
-        .surface    = surface->vk_surface
-    };
-
-    result = device->instance->vk_instance_table.vkGetPhysicalDeviceSurfaceFormats2KHR(
+    result = device->instance->vk_instance_table.vkGetPhysicalDeviceSurfaceFormatsKHR(
         device->vk_physical_device,
-        &physical_device_surface_info,
+        surface->vk_surface,
         &surface_format_count,
         NULL
     );
@@ -621,28 +623,26 @@ hny_swapchain_t* hny_swapchain_create(hny_device_t* device, hny_surface_t* surfa
     surface_formats = malloc(surface_format_count * sizeof *surface_formats);
     if (!surface_formats)
         goto cleanup;
-    for (u32 i = 0; i < surface_format_count; ++i)
-        surface_formats[i] = (VkSurfaceFormat2KHR) {
-            .sType = VK_STRUCTURE_TYPE_SURFACE_FORMAT_2_KHR,
-        };
-    result = device->instance->vk_instance_table.vkGetPhysicalDeviceSurfaceFormats2KHR(
+    result = device->instance->vk_instance_table.vkGetPhysicalDeviceSurfaceFormatsKHR(
         device->vk_physical_device,
-        &physical_device_surface_info,
+        surface->vk_surface,
         &surface_format_count,
         surface_formats
     );
     if (result != VK_SUCCESS)
         goto cleanup;
-    VkSurfaceFormat2KHR best_surface_format = surface_formats[0];
+    VkSurfaceFormatKHR best_surface_format = {0};
     for (u32 i = 0; i < surface_format_count; ++i) {
-        if (
-            surface_formats[i].surfaceFormat.format == VK_FORMAT_B8G8R8A8_SRGB &&
-            surface_formats[i].surfaceFormat.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR
+        if ((surface_formats[i].format == VK_FORMAT_B8G8R8A8_SRGB ||
+            surface_formats[i].format == VK_FORMAT_R8G8B8A8_SRGB) &&
+            surface_formats[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR
         ) {
             best_surface_format = surface_formats[i];
-            break;
+            goto surface_format_found;
         }
     }
+    goto cleanup;
+    surface_format_found:;
     
     // ===== choose present mode type - prefer immediate, mailbox, then FIFO, which is guaranteed
     result = device->instance->vk_instance_table.vkGetPhysicalDeviceSurfacePresentModesKHR(
@@ -672,54 +672,48 @@ hny_swapchain_t* hny_swapchain_create(hny_device_t* device, hny_surface_t* surfa
      * mailbox      - vsync, waits for vblank, replces old frames w/ newer ones, no tearing
      */
     VkPresentModeKHR best_present_mode = VK_PRESENT_MODE_FIFO_KHR;
+    bool mailbox_found = false;
     for (u32 i = 0; i < present_mode_count; ++i) {
-        if (present_modes[i] == VK_PRESENT_MODE_IMMEDIATE_KHR) {
+        if (present_modes[i] == (VkPresentModeKHR) preferred) {
             best_present_mode = present_modes[i];
-            break;
+            goto present_mode_found;
         } else if (present_modes[i] == VK_PRESENT_MODE_MAILBOX_KHR) {
-            best_present_mode = present_modes[i];
+            mailbox_found = true;
         }
     }
+    if (preferred == HNY_PRESENT_MODE_IMMEDIATE && mailbox_found)
+        best_present_mode = VK_PRESENT_MODE_MAILBOX_KHR;
+    present_mode_found:;
 
-    VkSurfaceCapabilities2KHR surface_capabilities = {
-        .sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR,
-    };
-    result = device->instance->vk_instance_table.vkGetPhysicalDeviceSurfaceCapabilities2KHR(
+    // ===== create extent w/ clamped user width & height to surface capability extent
+    VkSurfaceCapabilitiesKHR surface_capabilities = {0};
+    result = device->instance->vk_instance_table.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(
         device->vk_physical_device,
-        &physical_device_surface_info,
+        surface->vk_surface,
         &surface_capabilities
     );
     if (result != VK_SUCCESS)
         goto cleanup;
-
-    // ===== create extent w/ clamped user width & height to surface capability extent
+    
     VkExtent2D extent = {0};
-    if (surface_capabilities.surfaceCapabilities.currentExtent.width != UINT32_MAX)
-        extent = surface_capabilities.surfaceCapabilities.currentExtent;
+    if (surface_capabilities.currentExtent.width != UINT32_MAX)
+        extent = surface_capabilities.currentExtent;
     else { // clamp width & height
-        width = width < surface_capabilities.surfaceCapabilities.minImageExtent.width
-            ? surface_capabilities.surfaceCapabilities.minImageExtent.width
-            : width > surface_capabilities.surfaceCapabilities.maxImageExtent.width
-                ? surface_capabilities.surfaceCapabilities.maxImageExtent.width
-                : width;
-        height = height < surface_capabilities.surfaceCapabilities.minImageExtent.height
-            ? surface_capabilities.surfaceCapabilities.minImageExtent.height
-            : height > surface_capabilities.surfaceCapabilities.maxImageExtent.height
-                ? surface_capabilities.surfaceCapabilities.maxImageExtent.height
-                : height;
-        extent.width = width;
-        extent.height = height;
+        if (!width || !height)
+            goto cleanup;
+        extent.width = clamp_u32(width, surface_capabilities.minImageExtent.width, surface_capabilities.maxImageExtent.width);
+        extent.height = clamp_u32(height, surface_capabilities.minImageExtent.height, surface_capabilities.maxImageExtent.height);
     }
     if (!extent.width || !extent.height)
         goto cleanup;
     
     // ===== define min image count
-    u32 min_image_count = surface_capabilities.surfaceCapabilities.minImageCount + 1;
+    u32 min_image_count = surface_capabilities.minImageCount + 1;
     if (
-        surface_capabilities.surfaceCapabilities.maxImageCount > 0 &&
-        surface_capabilities.surfaceCapabilities.maxImageCount < min_image_count
+        surface_capabilities.maxImageCount > 0 &&
+        surface_capabilities.maxImageCount < min_image_count
     )
-        min_image_count = surface_capabilities.surfaceCapabilities.maxImageCount;
+        min_image_count = surface_capabilities.maxImageCount;
 
     // ===== create swapchain with hardcoded color attachment bit
     //       see https://docs.vulkan.org/tutorial/latest/03_Drawing_a_triangle/01_Presentation/01_Swap_chain.html
@@ -729,15 +723,15 @@ hny_swapchain_t* hny_swapchain_create(hny_device_t* device, hny_surface_t* surfa
         .flags                  = 0,
         .surface                = surface->vk_surface,
         .minImageCount          = min_image_count,
-        .imageFormat            = best_surface_format.surfaceFormat.format,
-        .imageColorSpace        = best_surface_format.surfaceFormat.colorSpace,
+        .imageFormat            = best_surface_format.format,
+        .imageColorSpace        = best_surface_format.colorSpace,
         .imageExtent            = extent,
         .imageArrayLayers       = 1, // general for 2D image rendering
         .imageUsage             = required_image_usage_flags,
         .imageSharingMode       = VK_SHARING_MODE_EXCLUSIVE,
         .queueFamilyIndexCount  = 0, // uses w/ ^ - only 1 queue family owns image at a time
         .pQueueFamilyIndices    = NULL, // w/ ^
-        .preTransform           = surface_capabilities.surfaceCapabilities.currentTransform,
+        .preTransform           = surface_capabilities.currentTransform,
         .compositeAlpha         = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, // alpha is ignored in images
         .presentMode            = best_present_mode,
         .clipped                = VK_TRUE,
@@ -778,7 +772,7 @@ hny_swapchain_t* hny_swapchain_create(hny_device_t* device, hny_surface_t* surfa
     VkImageViewCreateInfo swapchain_image_view_create_info = {
         .sType              = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
         .viewType           = VK_IMAGE_VIEW_TYPE_2D,
-        .format             = best_surface_format.surfaceFormat.format,
+        .format             = best_surface_format.format,
         .components         = {
             .r = VK_COMPONENT_SWIZZLE_IDENTITY,
             .g = VK_COMPONENT_SWIZZLE_IDENTITY,
