@@ -6,6 +6,7 @@
 #include "honey_vk.h"
 #include "internal.h"
 
+#include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 
@@ -44,9 +45,37 @@ static const VkImageUsageFlags image_usage_flags = (
     VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
 );
 
+static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(
+    VkDebugUtilsMessageSeverityFlagBitsEXT severity,
+    VkDebugUtilsMessageTypeFlagsEXT type,
+    const VkDebugUtilsMessengerCallbackDataEXT* callback_data,
+    void* user_data
+) {
+    (void) user_data;
+    printf("[Honey_VK] Severity: %d | Type: %d | Message: %s\n", severity, type, callback_data->pMessage);
+    return VK_FALSE;    // don't abort the operation that triggered the callback
+}
+
+static const VkDebugUtilsMessageSeverityFlagsEXT debug_utils_message_severity_flags = (
+    VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT |
+    // VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT |
+    VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
+    VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT
+);
+
+static const VkDebugUtilsMessageTypeFlagsEXT debug_utils_message_type_flags = (
+    VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
+    VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
+    VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT |
+    VK_DEBUG_UTILS_MESSAGE_TYPE_DEVICE_ADDRESS_BINDING_BIT_EXT
+);
+
+static VkDebugUtilsMessengerCreateInfoEXT debug_utils_messenger_create_info;
+
 // ========== hny_instance_t (VkInstance, VolkInstanceTable) ========== //
 struct hny_instance_t {
     VkInstance vk_instance;
+    VkDebugUtilsMessengerEXT vk_debug_utils_messenger;
     struct VolkInstanceTable vk_instance_table;
 };
 
@@ -134,6 +163,16 @@ hny_instance_t* hny_instance_create(const char* name, uint32_t variant, uint32_t
 
     volkLoadInstanceTable(&hny_instance->vk_instance_table, hny_instance->vk_instance);
 
+    // ===== bind debug callback to instance
+    result = hny_instance->vk_instance_table.vkCreateDebugUtilsMessengerEXT(
+        hny_instance->vk_instance,
+        &debug_utils_messenger_create_info,
+        NULL,
+        &hny_instance->vk_debug_utils_messenger
+    );
+    if (result != VK_SUCCESS)
+        goto cleanup;
+
     fail = false;
     cleanup:
         free(layer_properties);
@@ -145,87 +184,13 @@ hny_instance_t* hny_instance_create(const char* name, uint32_t variant, uint32_t
 
 void hny_instance_destroy(hny_instance_t* instance) {
     if (instance) {
-        instance->vk_instance_table.vkDestroyInstance(instance->vk_instance, NULL);
-        free(instance);
-    }
-}
-
-// ========== hny_debug_utils_messenger_t (VkDebugUtilsMessengerEXT) ========== //
-struct hny_debug_utils_messenger_t {
-    hny_instance_t* instance;
-    hny_debug_utils_messenger_callback_fn_t debug_utils_messenger_callback;
-    VkDebugUtilsMessengerEXT vk_debug_utils_messenger;
-};
-
-static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(
-    VkDebugUtilsMessageSeverityFlagBitsEXT vk_severity,
-    VkDebugUtilsMessageTypeFlagsEXT vk_type,
-    const VkDebugUtilsMessengerCallbackDataEXT* vk_callback_data,
-    void* vk_user_data
-) {
-    hny_debug_utils_messenger_t* debug_utils_messenger = (hny_debug_utils_messenger_t*) vk_user_data;
-    if (debug_utils_messenger && debug_utils_messenger->debug_utils_messenger_callback)
-        debug_utils_messenger->debug_utils_messenger_callback(
-            (hny_debug_utils_message_severity_flag_bits_t) vk_severity,
-            (hny_debug_utils_message_type_flags_t) vk_type,
-            vk_callback_data->pMessage
-        );
-    return VK_FALSE;    // don't abort the operation that triggered the callback
-}
-
-hny_debug_utils_messenger_t* hny_debug_utils_messenger_create(
-    hny_instance_t* instance,
-    hny_debug_utils_messenger_callback_fn_t callback,
-    hny_debug_utils_message_severity_flags_t severity_flags,
-    hny_debug_utils_message_type_flags_t message_type_flags
-) {
-    if (!instance || !callback)
-        return NULL;
-    
-    bool fail       = true;
-    VkResult result = VK_SUCCESS;
-
-    hny_debug_utils_messenger_t* hny_debug_utils_messenger = calloc(1, sizeof *hny_debug_utils_messenger);
-    if (!hny_debug_utils_messenger)
-        return NULL;
-
-    VkDebugUtilsMessengerCreateInfoEXT debug_create_info = {
-        .sType              = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT,
-        .pNext              = NULL,
-        .flags              = 0,
-        .messageSeverity    = severity_flags,
-        .messageType        = message_type_flags,
-        .pfnUserCallback    = debug_callback,
-        .pUserData          = hny_debug_utils_messenger
-    };
-    
-    result = instance->vk_instance_table.vkCreateDebugUtilsMessengerEXT(
-        instance->vk_instance,
-        &debug_create_info,
-        NULL,
-        &hny_debug_utils_messenger->vk_debug_utils_messenger
-    );
-    if (result != VK_SUCCESS)
-        goto cleanup;
-
-    hny_debug_utils_messenger->instance = instance;
-    hny_debug_utils_messenger->debug_utils_messenger_callback = callback;  
-
-    fail = false;
-    cleanup:
-        if (fail)
-            hny_debug_utils_messenger_destroy(hny_debug_utils_messenger);
-        return fail ? NULL : hny_debug_utils_messenger;
-}
-
-void hny_debug_utils_messenger_destroy(hny_debug_utils_messenger_t* debug_utils_messenger) {
-    if (debug_utils_messenger) {
-        debug_utils_messenger->instance->vk_instance_table.vkDestroyDebugUtilsMessengerEXT(
-            debug_utils_messenger->instance->vk_instance,
-            debug_utils_messenger->vk_debug_utils_messenger,
+        instance->vk_instance_table.vkDestroyDebugUtilsMessengerEXT(
+            instance->vk_instance,
+            instance->vk_debug_utils_messenger,
             NULL
         );
-        free(debug_utils_messenger);
+        instance->vk_instance_table.vkDestroyInstance(instance->vk_instance, NULL);
+        free(instance);
     }
 }
 
@@ -875,5 +840,17 @@ void hny_swapchain_destroy(hny_swapchain_t* swapchain) {
 }
 
 bool hny_vk_init(void) {
-    return volkInitialize() == VK_SUCCESS;
+    if (volkInitialize() != VK_SUCCESS) return false;
+
+    debug_utils_messenger_create_info = (VkDebugUtilsMessengerCreateInfoEXT) {
+        .sType              = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT,
+        .pNext              = NULL,
+        .flags              = 0,
+        .messageSeverity    = debug_utils_message_severity_flags,
+        .messageType        = debug_utils_message_type_flags,
+        .pfnUserCallback    = debug_callback,
+        .pUserData          = NULL
+    };
+
+    return true;
 }
