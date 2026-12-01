@@ -198,6 +198,7 @@ void hny_instance_destroy(hny_instance_t* instance) {
 struct hny_physical_device_t {
     hny_instance_t* instance;
     VkPhysicalDevice vk_physical_device;
+    u32 queue_family_index;
 };
 
 hny_physical_device_t* hny_physical_device_create(hny_instance_t* instance) {
@@ -227,6 +228,7 @@ hny_physical_device_t* hny_physical_device_create(hny_instance_t* instance) {
 
     u32 best_physical_device_type_score = 0;
     u64 best_physical_device_vram_score = 0;
+    u32 best_queue_family_index         = UINT32_MAX;
     u32 best_physical_device_index      = UINT32_MAX;
     for (u32 i = 0; i < physical_device_count; ++i) {
         VkExtensionProperties* device_extension_properties       = NULL;
@@ -240,7 +242,7 @@ hny_physical_device_t* hny_physical_device_create(hny_instance_t* instance) {
         };
         instance->vk_instance_table.vkGetPhysicalDeviceProperties2(physical_devices[i], &physical_device_properties);
         if (physical_device_properties.properties.apiVersion < HNY_VK_API_VER)
-            goto skip_physical_device_scoring;
+            goto skip_physical_device;
 
         // ===== verify device supports required device features
         VkPhysicalDeviceVulkan11Features required_device_features_v11 = {
@@ -265,7 +267,7 @@ hny_physical_device_t* hny_physical_device_create(hny_instance_t* instance) {
             !required_device_features_v13.dynamicRendering ||
             !required_device_features_eds.extendedDynamicState
         )
-            goto skip_physical_device_scoring;
+            goto skip_physical_device;
 
         // ===== verify required device extension properties
         result = instance->vk_instance_table.vkEnumerateDeviceExtensionProperties(
@@ -275,11 +277,11 @@ hny_physical_device_t* hny_physical_device_create(hny_instance_t* instance) {
             NULL
         );
         if (result != VK_SUCCESS)
-            goto skip_physical_device_scoring;
+            goto skip_physical_device;
         if (device_extension_property_count) {
             device_extension_properties = malloc(device_extension_property_count * sizeof *device_extension_properties);
             if (!device_extension_properties)
-                goto skip_physical_device_scoring;
+                goto skip_physical_device;
             result = instance->vk_instance_table.vkEnumerateDeviceExtensionProperties(
                 physical_devices[i],
                 NULL,
@@ -287,17 +289,17 @@ hny_physical_device_t* hny_physical_device_create(hny_instance_t* instance) {
                 device_extension_properties
             );
             if (result != VK_SUCCESS)
-                goto skip_physical_device_scoring;
+                goto skip_physical_device;
         }
         for (u32 j = 0; j < required_device_extension_count; ++j) {
             for (u32 k = 0; k < device_extension_property_count; ++k)
                 if (!strcmp(device_extension_properties[k].extensionName, required_device_extensions[j]))
                     goto extension_found;
-            goto skip_physical_device_scoring;
+            goto skip_physical_device;
             extension_found:;
         }
         
-        // ===== verify required device queue family property flags
+        // ===== find queue family w/ required device queue family property flags
         instance->vk_instance_table.vkGetPhysicalDeviceQueueFamilyProperties2(
             physical_devices[i],
             &device_queue_family_property_count,
@@ -306,7 +308,7 @@ hny_physical_device_t* hny_physical_device_create(hny_instance_t* instance) {
         if (device_queue_family_property_count) {
             device_queue_family_properties = malloc(device_queue_family_property_count * sizeof *device_queue_family_properties);
             if (!device_queue_family_properties)
-                goto skip_physical_device_scoring;
+                goto skip_physical_device;
             for (u32 j = 0; j < device_queue_family_property_count; ++j)
                 device_queue_family_properties[j] = (VkQueueFamilyProperties2) {
                     .sType = VK_STRUCTURE_TYPE_QUEUE_FAMILY_PROPERTIES_2,
@@ -317,16 +319,19 @@ hny_physical_device_t* hny_physical_device_create(hny_instance_t* instance) {
                 device_queue_family_properties
             );
         }
+        u32 queue_family_index = 0;
         for (u32 j = 0; j < device_queue_family_property_count; ++j) {
             if (
-                (device_queue_family_properties[j].queueFamilyProperties.queueFlags & required_queue_family_flags) ==
-                required_queue_family_flags &&
-                device_queue_family_properties[j].queueFamilyProperties.queueCount > 0
-            )
-                goto queue_flag_found;
+                (!device_queue_family_properties[j].queueFamilyProperties.queueCount) ||
+                ((device_queue_family_properties[j].queueFamilyProperties.queueFlags & required_queue_family_flags) !=
+                required_queue_family_flags)
+            ) {
+                queue_family_index = j;
+                goto valid_queue_family_found;
+            }
         }
-        goto skip_physical_device_scoring;
-        queue_flag_found:;
+        goto skip_physical_device;
+        valid_queue_family_found:;
 
         // ===== score physical device (GPU type, VRAM)
         u32 physical_device_type_score = 0;
@@ -359,10 +364,11 @@ hny_physical_device_t* hny_physical_device_create(hny_instance_t* instance) {
         ) {
             best_physical_device_type_score = physical_device_type_score;
             best_physical_device_vram_score = physical_device_vram_score;
+            best_queue_family_index = queue_family_index;
             best_physical_device_index = i;
         }
 
-        skip_physical_device_scoring:
+        skip_physical_device:
             free(device_extension_properties);
             free(device_queue_family_properties);
     }
@@ -372,6 +378,7 @@ hny_physical_device_t* hny_physical_device_create(hny_instance_t* instance) {
 
     hny_physical_device->instance = instance;
     hny_physical_device->vk_physical_device = physical_devices[best_physical_device_index];
+    hny_physical_device->queue_family_index = best_queue_family_index;
 
     fail = false;
     cleanup:
@@ -388,10 +395,9 @@ void hny_physical_device_destroy(hny_physical_device_t* physical_device) {
 // ========== hny_device_t (VkDevice, VkQueue) ========== //
 struct hny_device_t {
     hny_physical_device_t* physical_device;
-    struct VolkDeviceTable vk_device_table;
     VkDevice vk_device;
     VkQueue vk_graphics_queue;
-    u32 graphics_queue_family_index;
+    struct VolkDeviceTable vk_device_table;
 };
 
 hny_device_t* hny_device_create(hny_physical_device_t* physical_device) {
@@ -401,42 +407,9 @@ hny_device_t* hny_device_create(hny_physical_device_t* physical_device) {
     bool fail       = true;        
     VkResult result = VK_SUCCESS;
 
-    VkQueueFamilyProperties2* queue_family_properties   = NULL;
-    u32 queue_family_property_count                     = 0;
-
     hny_device_t* device = calloc(1, sizeof *device);
     if (!device)
         goto cleanup;
-
-    // ===== verify a queue family has the required flags
-    physical_device->instance->vk_instance_table.vkGetPhysicalDeviceQueueFamilyProperties2(
-        physical_device->vk_physical_device,
-        &queue_family_property_count,
-        NULL
-    );
-    queue_family_properties = malloc(queue_family_property_count * sizeof *queue_family_properties);
-    if (!queue_family_properties)
-        goto cleanup;
-    for (u32 i = 0; i < queue_family_property_count; ++i)
-        queue_family_properties[i] = (VkQueueFamilyProperties2) {
-            .sType = VK_STRUCTURE_TYPE_QUEUE_FAMILY_PROPERTIES_2
-        };
-    physical_device->instance->vk_instance_table.vkGetPhysicalDeviceQueueFamilyProperties2(
-        physical_device->vk_physical_device,
-        &queue_family_property_count,
-        queue_family_properties
-    );
-    u32 queue_family_index = 0;
-    for (u32 i = 0; i < queue_family_property_count; ++i) {
-        if ((queue_family_properties[i].queueFamilyProperties.queueCount > 0) &&
-            (queue_family_properties[i].queueFamilyProperties.queueFlags & required_queue_family_flags) == required_queue_family_flags
-        ) {
-            queue_family_index = i;
-            goto queue_family_properties_found;
-        }
-    }
-    goto cleanup;
-    queue_family_properties_found:;
 
     // assume 1 queue in family & set it at highest priority (1.0f)
     float device_queue_priorities = 1.0f;
@@ -444,7 +417,7 @@ hny_device_t* hny_device_create(hny_physical_device_t* physical_device) {
         .sType              = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
         .pNext              = NULL,
         .flags              = 0,
-        .queueFamilyIndex   = queue_family_index,
+        .queueFamilyIndex   = physical_device->queue_family_index,
         .queueCount         = 1,
         .pQueuePriorities   = &device_queue_priorities,
     };
@@ -481,7 +454,7 @@ hny_device_t* hny_device_create(hny_physical_device_t* physical_device) {
 
     VkDeviceQueueInfo2 device_queue_info = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_INFO_2,
-        .queueFamilyIndex = device->graphics_queue_family_index,
+        .queueFamilyIndex = physical_device->queue_family_index,
         .queueIndex = 0
     };
 
@@ -496,13 +469,10 @@ hny_device_t* hny_device_create(hny_physical_device_t* physical_device) {
 
     volkLoadDeviceTable(&device->vk_device_table, device->vk_device);
     device->vk_device_table.vkGetDeviceQueue2(device->vk_device, &device_queue_info, &device->vk_graphics_queue);
-
     device->physical_device = physical_device;
-    device->graphics_queue_family_index = device_queue_create_info.queueFamilyIndex;
 
     fail = false;
     cleanup:
-        free(queue_family_properties);
         if (fail)
             hny_device_destroy(device);
         return fail ? NULL : device;
@@ -600,13 +570,24 @@ hny_swapchain_t* hny_swapchain_create(hny_device_t* device, hny_surface_t* surfa
     u32 swapchain_image_count               = 0;
     // swapchain_image_view_count is the same as swapchain_image_count
 
+    // ===== verify queue family supports surface presentability
+    VkBool32 surface_supported = VK_FALSE;
+    result = device->physical_device->instance->vk_instance_table.vkGetPhysicalDeviceSurfaceSupportKHR(
+        device->physical_device->vk_physical_device,
+        device->physical_device->queue_family_index,
+        surface->vk_surface,
+        &surface_supported
+    );
+    if (result != VK_SUCCESS || !surface_supported)
+        goto cleanup;
+
+    // ===== choose the first RGBA8 nonlinear SRGB swapchain surface
     VkPhysicalDeviceSurfaceInfo2KHR physical_device_surface_info = {
         .sType      = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR,
         .pNext      = NULL,
         .surface    = surface->vk_surface
     };
 
-    // ===== choose the first RGBA8 nonlinear SRGB swapchain surface  
     result = device->physical_device->instance->vk_instance_table.vkGetPhysicalDeviceSurfaceFormats2KHR(
         device->physical_device->vk_physical_device,
         &physical_device_surface_info,
