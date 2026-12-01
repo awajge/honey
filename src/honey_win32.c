@@ -3,7 +3,6 @@
 #endif
 
 #define WIN32_LEAN_AND_MEAN
-#define _WIN32_WINNT 0x0A00
 
 #include "honey_win32.h"
 #include "internal.h"
