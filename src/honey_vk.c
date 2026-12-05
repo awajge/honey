@@ -80,7 +80,7 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(
     void* user_data
 ) {
     (void) user_data;
-    printf("[Honey_VK] Severity: %d | Type: %d | Message: %s\n", severity, type, callback_data->pMessage);
+    printf("\n[Honey_VK] Severity: %d | Type: %d | Message: %s\n", severity, type, callback_data->pMessage);
     return VK_FALSE;    // don't abort the operation that triggered the callback
 }
 
@@ -129,34 +129,6 @@ static inline u32* read_shader(const char* path, size_t* out) {
         return free(code), NULL;
 
     return *out = (size_t) size, code;
-}
-
-static inline VkStencilOp hny2vk_stencil_op(hny_stencil_op_t stencil_op) {
-    switch (stencil_op) {
-        case HNY_STENCIL_OP_KEEP:                   return VK_STENCIL_OP_KEEP;                
-        case HNY_STENCIL_OP_ZERO:                   return VK_STENCIL_OP_ZERO;                
-        case HNY_STENCIL_OP_REPLACE:                return VK_STENCIL_OP_REPLACE;             
-        case HNY_STENCIL_OP_INCREMENT_AND_CLAMP:    return VK_STENCIL_OP_INCREMENT_AND_CLAMP; 
-        case HNY_STENCIL_OP_DECREMENT_AND_CLAMP:    return VK_STENCIL_OP_DECREMENT_AND_CLAMP; 
-        case HNY_STENCIL_OP_INVERT:                 return VK_STENCIL_OP_INVERT;              
-        case HNY_STENCIL_OP_INCREMENT_AND_WRAP:     return VK_STENCIL_OP_INCREMENT_AND_WRAP;  
-        case HNY_STENCIL_OP_DECREMENT_AND_WRAP:     return VK_STENCIL_OP_DECREMENT_AND_WRAP;  
-        default:                                    return VK_STENCIL_OP_MAX_ENUM;            
-    }
-}
-
-static inline VkCompareOp hny2vk_compare_op(hny_compare_op_t compare_op) {
-    switch (compare_op) {
-        case HNY_COMPARE_OP_NEVER:              return VK_COMPARE_OP_NEVER;
-        case HNY_COMPARE_OP_LESS:               return VK_COMPARE_OP_LESS;
-        case HNY_COMPARE_OP_EQUAL:              return VK_COMPARE_OP_EQUAL;
-        case HNY_COMPARE_OP_LESS_OR_EQUAL:      return VK_COMPARE_OP_LESS_OR_EQUAL;
-        case HNY_COMPARE_OP_GREATER:            return VK_COMPARE_OP_GREATER;
-        case HNY_COMPARE_OP_NOT_EQUAL:          return VK_COMPARE_OP_NOT_EQUAL;
-        case HNY_COMPARE_OP_GREATER_OR_EQUAL:   return VK_COMPARE_OP_GREATER_OR_EQUAL;
-        case HNY_COMPARE_OP_ALWAYS:             return VK_COMPARE_OP_ALWAYS;
-        default:                                return VK_COMPARE_OP_MAX_ENUM;
-    }
 }
 
 static inline VkPolygonMode hny2vk_polygon_mode(hny_polygon_mode_t polygon_mode) {
@@ -262,7 +234,7 @@ static inline VkFormat hny2vk_vertex_buffer_format(hny_format_t format) {
         case HNY_FORMAT_R32G32B32A32_UINT:          return VK_FORMAT_R32G32B32A32_UINT;       
         case HNY_FORMAT_R32G32B32A32_SINT:          return VK_FORMAT_R32G32B32A32_SINT;       
         case HNY_FORMAT_R32G32B32A32_SFLOAT:        return VK_FORMAT_R32G32B32A32_SFLOAT;     
-        default:                                    return VK_FORMAT_MAX_ENUM;
+        default:                                    return VK_FORMAT_UNDEFINED;
     }
 }
 
@@ -275,73 +247,6 @@ static inline VkPrimitiveTopology hny2vk_primitive_topology(hny_primitive_topolo
         case HNY_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP: return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
         case HNY_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN:   return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN;  
         default:                                    return VK_PRIMITIVE_TOPOLOGY_MAX_ENUM;
-    }
-}
-
-static inline VkBlendFactor hny2vk_blend_factor(hny_blend_factor_t blend_factor) {
-    switch (blend_factor) {
-        case HNY_BLEND_FACTOR_ZERO:                     return VK_BLEND_FACTOR_ZERO;
-        case HNY_BLEND_FACTOR_ONE:                      return VK_BLEND_FACTOR_ONE;
-        case HNY_BLEND_FACTOR_SRC_COLOR:                return VK_BLEND_FACTOR_SRC_COLOR;
-        case HNY_BLEND_FACTOR_ONE_MINUS_SRC_COLOR:      return VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
-        case HNY_BLEND_FACTOR_DST_COLOR:                return VK_BLEND_FACTOR_DST_COLOR;
-        case HNY_BLEND_FACTOR_ONE_MINUS_DST_COLOR:      return VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR;
-        case HNY_BLEND_FACTOR_SRC_ALPHA:                return VK_BLEND_FACTOR_SRC_ALPHA;
-        case HNY_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA:      return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-        case HNY_BLEND_FACTOR_DST_ALPHA:                return VK_BLEND_FACTOR_DST_ALPHA;
-        case HNY_BLEND_FACTOR_ONE_MINUS_DST_ALPHA:      return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
-        case HNY_BLEND_FACTOR_CONSTANT_COLOR:           return VK_BLEND_FACTOR_CONSTANT_COLOR;
-        case HNY_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR: return VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR;
-        case HNY_BLEND_FACTOR_CONSTANT_ALPHA:           return VK_BLEND_FACTOR_CONSTANT_ALPHA;
-        case HNY_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA: return VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA;
-        case HNY_BLEND_FACTOR_SRC_ALPHA_SATURATE:       return VK_BLEND_FACTOR_SRC_ALPHA_SATURATE;
-        case HNY_BLEND_FACTOR_SRC1_COLOR:               return VK_BLEND_FACTOR_SRC1_COLOR;
-        case HNY_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR:     return VK_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR;
-        case HNY_BLEND_FACTOR_SRC1_ALPHA:               return VK_BLEND_FACTOR_SRC1_ALPHA;
-        case HNY_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA:     return VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA;
-        default:                                        return VK_BLEND_FACTOR_MAX_ENUM;
-    }
-}
-
-static inline VkBlendOp hny2vk_blend_op(hny_blend_op_t blend_op) {
-    switch (blend_op) {
-        case HNY_BLEND_OP_ADD:              return VK_BLEND_OP_ADD;
-        case HNY_BLEND_OP_SUBTRACT:         return VK_BLEND_OP_SUBTRACT;
-        case HNY_BLEND_OP_REVERSE_SUBTRACT: return VK_BLEND_OP_REVERSE_SUBTRACT;
-        case HNY_BLEND_OP_MIN:              return VK_BLEND_OP_MIN;
-        case HNY_BLEND_OP_MAX:              return VK_BLEND_OP_MAX;
-        default:                            return VK_BLEND_OP_MAX_ENUM;
-    }
-}
-
-static inline VkColorComponentFlags hny2vk_color_component_flags(hny_color_component_flags_t color_component_flags) {
-    VkColorComponentFlags result = 0;
-    if (color_component_flags & HNY_COLOR_COMPONENT_R_BIT) result |= VK_COLOR_COMPONENT_R_BIT;
-    if (color_component_flags & HNY_COLOR_COMPONENT_G_BIT) result |= VK_COLOR_COMPONENT_G_BIT;
-    if (color_component_flags & HNY_COLOR_COMPONENT_B_BIT) result |= VK_COLOR_COMPONENT_B_BIT;
-    if (color_component_flags & HNY_COLOR_COMPONENT_A_BIT) result |= VK_COLOR_COMPONENT_A_BIT;
-    return result;  
-}
-
-static inline VkLogicOp hny2vk_logic_op(hny_logic_op_t logic_op) {
-    switch(logic_op) {
-        case HNY_LOGIC_OP_CLEAR:            return VK_LOGIC_OP_CLEAR;
-        case HNY_LOGIC_OP_AND:              return VK_LOGIC_OP_AND;
-        case HNY_LOGIC_OP_AND_REVERSE:      return VK_LOGIC_OP_AND_REVERSE;
-        case HNY_LOGIC_OP_COPY:             return VK_LOGIC_OP_COPY;
-        case HNY_LOGIC_OP_AND_INVERTED:     return VK_LOGIC_OP_AND_INVERTED;
-        case HNY_LOGIC_OP_NO_OP:            return VK_LOGIC_OP_NO_OP;
-        case HNY_LOGIC_OP_XOR:              return VK_LOGIC_OP_XOR;
-        case HNY_LOGIC_OP_OR:               return VK_LOGIC_OP_OR;
-        case HNY_LOGIC_OP_NOR:              return VK_LOGIC_OP_NOR;
-        case HNY_LOGIC_OP_EQUIVALENT:       return VK_LOGIC_OP_EQUIVALENT;
-        case HNY_LOGIC_OP_INVERT:           return VK_LOGIC_OP_INVERT;
-        case HNY_LOGIC_OP_OR_REVERSE:       return VK_LOGIC_OP_OR_REVERSE;
-        case HNY_LOGIC_OP_COPY_INVERTED:    return VK_LOGIC_OP_COPY_INVERTED;
-        case HNY_LOGIC_OP_OR_INVERTED:      return VK_LOGIC_OP_OR_INVERTED;
-        case HNY_LOGIC_OP_NAND:             return VK_LOGIC_OP_NAND;
-        case HNY_LOGIC_OP_SET:              return VK_LOGIC_OP_SET;
-        default:                            return VK_LOGIC_OP_MAX_ENUM;
     }
 }
 
@@ -384,18 +289,72 @@ static inline VkFormat hny2vk_color_attachement_format(hny_format_t format) {
         case HNY_FORMAT_R32G32B32A32_UINT:          return VK_FORMAT_R32G32B32A32_UINT;
         case HNY_FORMAT_R32G32B32A32_SINT:          return VK_FORMAT_R32G32B32A32_SINT;
         case HNY_FORMAT_R32G32B32A32_SFLOAT:        return VK_FORMAT_R32G32B32A32_SFLOAT;
-        default:                                    return VK_FORMAT_MAX_ENUM;
+        default:                                    return VK_FORMAT_UNDEFINED;
     }
 }
 
-static inline VkFormat hny2vk_depth_stencil_format(hny_format_t format) {
+static inline VkCommandBufferLevel hny2vk_command_buffer_level(hny_command_buffer_level_t level) {
+    switch (level) {
+        case HNY_COMMAND_BUFFER_LEVEL_PRIMARY:      return VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        case HNY_COMMAND_BUFFER_LEVEL_SECONDARY:    return VK_COMMAND_BUFFER_LEVEL_SECONDARY;
+        default:                                    return VK_COMMAND_BUFFER_LEVEL_MAX_ENUM;
+    }
+}
+
+static inline hny_format_t vk2hny_format(VkFormat format) {
     switch (format) {
-        case HNY_FORMAT_D16_UNORM:              return VK_FORMAT_D16_UNORM;
-        case HNY_FORMAT_X8_D24_UNORM_PACK32:    return VK_FORMAT_X8_D24_UNORM_PACK32;
-        case HNY_FORMAT_D32_SFLOAT:             return VK_FORMAT_D32_SFLOAT;
-        case HNY_FORMAT_D24_UNORM_S8_UINT:      return VK_FORMAT_D24_UNORM_S8_UINT;
-        case HNY_FORMAT_D32_SFLOAT_S8_UINT:     return VK_FORMAT_D32_SFLOAT_S8_UINT;
-        default:                                return VK_FORMAT_MAX_ENUM;
+        case VK_FORMAT_R5G6B5_UNORM_PACK16:        return HNY_FORMAT_R5G6B5_UNORM_PACK16;
+        case VK_FORMAT_A1R5G5B5_UNORM_PACK16:      return HNY_FORMAT_A1R5G5B5_UNORM_PACK16;
+        case VK_FORMAT_R8_UNORM:                   return HNY_FORMAT_R8_UNORM;
+        case VK_FORMAT_R8_SNORM:                   return HNY_FORMAT_R8_SNORM;
+        case VK_FORMAT_R8_UINT:                    return HNY_FORMAT_R8_UINT;
+        case VK_FORMAT_R8_SINT:                    return HNY_FORMAT_R8_SINT;
+        case VK_FORMAT_R8G8_UNORM:                 return HNY_FORMAT_R8G8_UNORM;
+        case VK_FORMAT_R8G8_SNORM:                 return HNY_FORMAT_R8G8_SNORM;
+        case VK_FORMAT_R8G8_UINT:                  return HNY_FORMAT_R8G8_UINT;
+        case VK_FORMAT_R8G8_SINT:                  return HNY_FORMAT_R8G8_SINT;
+        case VK_FORMAT_R8G8B8A8_UNORM:             return HNY_FORMAT_R8G8B8A8_UNORM;
+        case VK_FORMAT_R8G8B8A8_SNORM:             return HNY_FORMAT_R8G8B8A8_SNORM;
+        case VK_FORMAT_R8G8B8A8_UINT:              return HNY_FORMAT_R8G8B8A8_UINT;
+        case VK_FORMAT_R8G8B8A8_SINT:              return HNY_FORMAT_R8G8B8A8_SINT;
+        case VK_FORMAT_R8G8B8A8_SRGB:              return HNY_FORMAT_R8G8B8A8_SRGB;
+        case VK_FORMAT_B8G8R8A8_UNORM:             return HNY_FORMAT_B8G8R8A8_UNORM;
+        case VK_FORMAT_B8G8R8A8_SRGB:              return HNY_FORMAT_B8G8R8A8_SRGB;
+        case VK_FORMAT_A8B8G8R8_UNORM_PACK32:      return HNY_FORMAT_A8B8G8R8_UNORM_PACK32;
+        case VK_FORMAT_A8B8G8R8_SNORM_PACK32:      return HNY_FORMAT_A8B8G8R8_SNORM_PACK32;
+        case VK_FORMAT_A8B8G8R8_UINT_PACK32:       return HNY_FORMAT_A8B8G8R8_UINT_PACK32;
+        case VK_FORMAT_A8B8G8R8_SINT_PACK32:       return HNY_FORMAT_A8B8G8R8_SINT_PACK32;
+        case VK_FORMAT_A8B8G8R8_SRGB_PACK32:       return HNY_FORMAT_A8B8G8R8_SRGB_PACK32;
+        case VK_FORMAT_A2B10G10R10_UNORM_PACK32:   return HNY_FORMAT_A2B10G10R10_UNORM_PACK32;
+        case VK_FORMAT_A2B10G10R10_UINT_PACK32:    return HNY_FORMAT_A2B10G10R10_UINT_PACK32;
+        case VK_FORMAT_R16_UNORM:                  return HNY_FORMAT_R16_UNORM;
+        case VK_FORMAT_R16_SNORM:                  return HNY_FORMAT_R16_SNORM;
+        case VK_FORMAT_R16_UINT:                   return HNY_FORMAT_R16_UINT;
+        case VK_FORMAT_R16_SINT:                   return HNY_FORMAT_R16_SINT;
+        case VK_FORMAT_R16_SFLOAT:                 return HNY_FORMAT_R16_SFLOAT;
+        case VK_FORMAT_R16G16_UNORM:               return HNY_FORMAT_R16G16_UNORM;
+        case VK_FORMAT_R16G16_SNORM:               return HNY_FORMAT_R16G16_SNORM;
+        case VK_FORMAT_R16G16_UINT:                return HNY_FORMAT_R16G16_UINT;
+        case VK_FORMAT_R16G16_SINT:                return HNY_FORMAT_R16G16_SINT;
+        case VK_FORMAT_R16G16_SFLOAT:              return HNY_FORMAT_R16G16_SFLOAT;
+        case VK_FORMAT_R16G16B16A16_UNORM:         return HNY_FORMAT_R16G16B16A16_UNORM;
+        case VK_FORMAT_R16G16B16A16_SNORM:         return HNY_FORMAT_R16G16B16A16_SNORM;
+        case VK_FORMAT_R16G16B16A16_UINT:          return HNY_FORMAT_R16G16B16A16_UINT;
+        case VK_FORMAT_R16G16B16A16_SINT:          return HNY_FORMAT_R16G16B16A16_SINT;
+        case VK_FORMAT_R16G16B16A16_SFLOAT:        return HNY_FORMAT_R16G16B16A16_SFLOAT;
+        case VK_FORMAT_R32_UINT:                   return HNY_FORMAT_R32_UINT;
+        case VK_FORMAT_R32_SINT:                   return HNY_FORMAT_R32_SINT;
+        case VK_FORMAT_R32_SFLOAT:                 return HNY_FORMAT_R32_SFLOAT;
+        case VK_FORMAT_R32G32_UINT:                return HNY_FORMAT_R32G32_UINT;
+        case VK_FORMAT_R32G32_SINT:                return HNY_FORMAT_R32G32_SINT;
+        case VK_FORMAT_R32G32_SFLOAT:              return HNY_FORMAT_R32G32_SFLOAT;
+        case VK_FORMAT_R32G32B32_UINT:             return HNY_FORMAT_R32G32B32_UINT;
+        case VK_FORMAT_R32G32B32_SINT:             return HNY_FORMAT_R32G32B32_SINT;
+        case VK_FORMAT_R32G32B32_SFLOAT:           return HNY_FORMAT_R32G32B32_SFLOAT;
+        case VK_FORMAT_R32G32B32A32_UINT:          return HNY_FORMAT_R32G32B32A32_UINT;
+        case VK_FORMAT_R32G32B32A32_SINT:          return HNY_FORMAT_R32G32B32A32_SINT;
+        case VK_FORMAT_R32G32B32A32_SFLOAT:        return HNY_FORMAT_R32G32B32A32_SFLOAT;
+        default:                                   return HNY_FORMAT_UNEDFINED;
     }
 }
 
@@ -479,7 +438,7 @@ hny_instance_t* hny_instance_create(const char* name, uint32_t variant, uint32_t
     };
 
     // ===== instance create info
-    VkInstanceCreateInfo create_info = {
+    const VkInstanceCreateInfo create_info = {
         .sType                      = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
         .pNext                      = NULL,
         .flags                      = 0,
@@ -549,17 +508,13 @@ void hny_instance_destroy(hny_instance_t* instance) {
 
 // ========== hny_device_t (VkPhysicalDevice, VkDevice, VkQueue, VolkDeviceTable) ========== //
 typedef struct hny_device_feature_cache_t {
-    bool depth_clamp;
-    bool fill_mode_nonsolid;
-    bool depth_bias_clamp;
-    bool wide_lines;
-    bool sample_shading;
-    bool alpha_to_one;
-    bool depth_bounds_test;
-    bool multi_viewport;
-    bool dual_src_blend;
-    bool logic_op;
-    bool independent_blend;
+    bool depth_clamp        : 1;
+    bool fill_mode_nonsolid : 1;
+    bool depth_bias_clamp   : 1;
+    bool wide_lines         : 1;
+    bool sample_shading     : 1;
+    bool alpha_to_one       : 1;
+    bool multi_viewport     : 1;
 } hny_device_feature_cache_t;
 
 struct hny_device_t {
@@ -617,7 +572,7 @@ hny_device_t* hny_device_create(const hny_instance_t* instance, hny_processor_ty
             goto skip_physical_device;
 
         // ===== verify device supports required device features
-        //       v11 shaderDrawParameters, v13 dynamicRendering, EDS extendedDynamicState
+        //       v11 shaderDrawParameters, v13 dynamicRendering, v13 synchronization2
         VkPhysicalDeviceVulkan11Features device_features_v11 = {
             .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
             .pNext = NULL
@@ -626,19 +581,15 @@ hny_device_t* hny_device_create(const hny_instance_t* instance, hny_processor_ty
             .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
             .pNext = &device_features_v11
         };
-        VkPhysicalDeviceExtendedDynamicStateFeaturesEXT device_features_eds = {
-            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT,
-            .pNext = &device_features_v13
-        };
         VkPhysicalDeviceFeatures2 device_features_2 = {
             .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
-            .pNext = &device_features_eds
+            .pNext = &device_features_v13
         };
         instance->vk_instance_table.vkGetPhysicalDeviceFeatures2(physical_devices[i], &device_features_2);
         if (
             !device_features_v11.shaderDrawParameters ||
             !device_features_v13.dynamicRendering ||
-            !device_features_eds.extendedDynamicState
+            !device_features_v13.synchronization2
         )
             goto skip_physical_device;
 
@@ -769,13 +720,9 @@ hny_device_t* hny_device_create(const hny_instance_t* instance, hny_processor_ty
         .sType                  = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
         .pNext                  = &device_features_v11,
     };
-    VkPhysicalDeviceExtendedDynamicStateFeaturesEXT device_features_eds = {
-        .sType                  = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT,
-        .pNext                  = &device_features_v13,
-    };
     VkPhysicalDeviceFeatures2 device_features_2 = {
         .sType                  = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
-        .pNext                  = &device_features_eds
+        .pNext                  = &device_features_v13
     };
     // === query for feature cache
     instance->vk_instance_table.vkGetPhysicalDeviceFeatures2(hny_device->vk_physical_device, &device_features_2);
@@ -786,14 +733,10 @@ hny_device_t* hny_device_create(const hny_instance_t* instance, hny_processor_ty
         .wide_lines         = device_features_2.features.wideLines,
         .sample_shading     = device_features_2.features.sampleRateShading,
         .alpha_to_one       = device_features_2.features.alphaToOne,
-        .depth_bounds_test  = device_features_2.features.depthBounds,
-        .multi_viewport     = device_features_2.features.multiViewport,
-        .dual_src_blend     = device_features_2.features.dualSrcBlend,
-        .logic_op           = device_features_2.features.logicOp,
-        .independent_blend  = device_features_2.features.independentBlend
+        .multi_viewport     = device_features_2.features.multiViewport
     };
     // === reset the feature chain to only enable what we need/is optional
-    //     mandatory: shaderDrawParameters, dynamicRendering, extendedDynamicState
+    //     mandatory: shaderDrawParameters, dynamicRendering
     device_features_v11 = (VkPhysicalDeviceVulkan11Features) {
         .sType                  = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
         .pNext                  = NULL,
@@ -802,30 +745,22 @@ hny_device_t* hny_device_create(const hny_instance_t* instance, hny_processor_ty
     device_features_v13 = (VkPhysicalDeviceVulkan13Features) {
         .sType                  = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
         .pNext                  = &device_features_v11,
-        .dynamicRendering       = VK_TRUE
-    };
-    device_features_eds = (VkPhysicalDeviceExtendedDynamicStateFeaturesEXT) {
-        .sType                  = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT,
-        .pNext                  = &device_features_v13,
-        .extendedDynamicState   = VK_TRUE
+        .dynamicRendering       = VK_TRUE,
+        .synchronization2       = VK_TRUE
     };
     device_features_2 = (VkPhysicalDeviceFeatures2) {
         .sType                      = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
-        .pNext                      = &device_features_eds,
+        .pNext                      = &device_features_v13,
         .features.depthClamp        = hny_device->feature_cache.depth_clamp,
         .features.fillModeNonSolid  = hny_device->feature_cache.fill_mode_nonsolid,
         .features.depthBiasClamp    = hny_device->feature_cache.depth_bias_clamp,
         .features.wideLines         = hny_device->feature_cache.wide_lines,
         .features.sampleRateShading = hny_device->feature_cache.sample_shading,
         .features.alphaToOne        = hny_device->feature_cache.alpha_to_one,
-        .features.depthBounds       = hny_device->feature_cache.depth_bounds_test,
-        .features.multiViewport     = hny_device->feature_cache.multi_viewport,
-        .features.dualSrcBlend      = hny_device->feature_cache.dual_src_blend,
-        .features.logicOp           = hny_device->feature_cache.logic_op,
-        .features.independentBlend  = hny_device->feature_cache.independent_blend
+        .features.multiViewport     = hny_device->feature_cache.multi_viewport
     };
 
-    VkDeviceCreateInfo device_create_info = {
+    const VkDeviceCreateInfo device_create_info = {
         .sType                      = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
         .pNext                      = &device_features_2,
         .flags                      = 0,
@@ -836,7 +771,7 @@ hny_device_t* hny_device_create(const hny_instance_t* instance, hny_processor_ty
         .pEnabledFeatures           = NULL // must be NULL when using VkPhysicalDeviceFeatures2
     };
 
-    VkDeviceQueueInfo2 device_queue_info = {
+    const VkDeviceQueueInfo2 device_queue_info = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_INFO_2,
         .queueFamilyIndex = hny_device->queue_family_index,
         .queueIndex = 0
@@ -900,7 +835,7 @@ hny_surface_t* hny_surface_create(const hny_instance_t* instance, void* hwnd) {
     if (!hny_surface)
         return NULL;
 
-    VkWin32SurfaceCreateInfoKHR surface_create_info_khr = {
+    const VkWin32SurfaceCreateInfoKHR surface_create_info_khr = {
         .sType      = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR,
         .pNext      = NULL,
         .flags      = 0,
@@ -1008,8 +943,7 @@ hny_swapchain_t* hny_swapchain_create(
         goto cleanup;
     VkSurfaceFormatKHR best_surface_format = {0};
     for (u32 i = 0; i < surface_format_count; ++i) {
-        if ((surface_formats[i].format == VK_FORMAT_B8G8R8A8_SRGB ||
-            surface_formats[i].format == VK_FORMAT_R8G8B8A8_SRGB) &&
+        if (vk2hny_format(surface_formats[i].format) != HNY_FORMAT_UNEDFINED &&
             surface_formats[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR
         ) {
             best_surface_format = surface_formats[i];
@@ -1224,6 +1158,10 @@ void hny_swapchain_destroy(hny_swapchain_t* swapchain) {
     }
 }
 
+hny_format_t hny_swapchain_format(const hny_swapchain_t* swapchain) {
+    return vk2hny_format(swapchain->vk_surface_format.format);
+}
+
 // ========== hny_shader_module_t (VkShaderModule) ========== //
 struct hny_shader_module_t {
     const hny_device_t* device;
@@ -1265,13 +1203,13 @@ hny_shader_module_t* hny_shader_module_create(const hny_device_t* device, const 
     if (result != VK_SUCCESS)
         goto cleanup;
 
+    hny_shader_module->device = device;
+
     fail = false;
     cleanup:
         free(shader_code);
-        if (fail) {
-            device->vk_device_table.vkDestroyShaderModule(device->vk_device, hny_shader_module->vk_shader_module, NULL);
+        if (fail) 
             free(hny_shader_module);
-        }
         return fail ? NULL : hny_shader_module;
 }
 
@@ -1319,10 +1257,12 @@ hny_pipeline_layout_t* hny_pipeline_layout_create(const hny_device_t* device) {
         NULL,
         &hny_pipeline_layout->vk_pipeline_layout
     );
-    if (!result)
+    if (result != VK_SUCCESS)
         goto cleanup;
 
-    fail = true;
+    hny_pipeline_layout->device = device;
+
+    fail = false;
     cleanup:
         if (fail)
             free(hny_pipeline_layout);
@@ -1353,8 +1293,6 @@ hny_graphics_pipeline_t* hny_graphics_pipeline_create(
     const hny_pipeline_viewport_state_t* viewport_state,
     const hny_rasterization_state_t* rasterization_state,
     const hny_pipeline_multisample_state_t* multisample_state,
-    const hny_pipeline_depth_stencil_state_t* depth_stencil_state,
-    const hny_pipeline_color_blend_state_t* color_blend_state,
     const hny_pipeline_rendering_info_t* rendering_info,
     const hny_pipeline_layout_t* layout
 ) {
@@ -1363,20 +1301,16 @@ hny_graphics_pipeline_t* hny_graphics_pipeline_create(
         return NULL;
     if (!shader_stages->stages || !shader_stages->stage_count)
         return NULL;
-    if (!vertex_input_state->bindings   || !vertex_input_state->binding_count ||
-        !vertex_input_state->attributes || !vertex_input_state->attribute_count)
-        return NULL;
     if (input_assembly_state->primitive_restart && (
             input_assembly_state->topology == HNY_PRIMITIVE_TOPOLOGY_POINT_LIST ||
             input_assembly_state->topology == HNY_PRIMITIVE_TOPOLOGY_LINE_LIST ||
             input_assembly_state->topology == HNY_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST))
         return NULL;
-    if (!viewport_state->viewport_scissor_count)
+    if (!viewport_state->viewport_count || !viewport_state->scissor_count)
         return NULL;
 
     const hny_device_t* device      = layout->device;
     VkPhysicalDeviceLimits limits   = device->vk_physical_device_properties.properties.limits;
-    VkResult result                 = VK_SUCCESS;
     bool fail                       = true;
 
     hny_graphics_pipeline_t* hny_graphics_pipeline = calloc(1, sizeof *hny_graphics_pipeline);
@@ -1388,8 +1322,11 @@ hny_graphics_pipeline_t* hny_graphics_pipeline_create(
         return NULL;
     if (limits.maxVertexInputAttributes < vertex_input_state->attribute_count)
         return NULL;
-    if ((limits.maxViewports < viewport_state->viewport_scissor_count) ||
-        (viewport_state->viewport_scissor_count > 1 && !device->feature_cache.multi_viewport))
+    if ((limits.maxViewports < viewport_state->viewport_count) ||
+        (viewport_state->viewport_count > 1 && !device->feature_cache.multi_viewport))
+        return NULL;
+    if ((limits.maxViewports < viewport_state->scissor_count) ||
+        (viewport_state->scissor_count > 1 && !device->feature_cache.multi_viewport))
         return NULL;
     if (rasterization_state->depth_clamp && !device->feature_cache.depth_clamp)
         return NULL;
@@ -1410,30 +1347,24 @@ hny_graphics_pipeline_t* hny_graphics_pipeline_create(
     VkSampleCountFlagBits vk_sample_count = hny2vk_sample_count(multisample_state->sample_count);
     if (!(limits.framebufferColorSampleCounts & vk_sample_count))
         return NULL;
-    if (depth_stencil_state->depth_bounds_test && !device->feature_cache.depth_bounds_test)
-        return NULL;
-    if (color_blend_state->logic_op && !device->feature_cache.logic_op)
-        return NULL;
 
     // ===== define/allocate memory
-    VkPipelineShaderStageCreateInfo* shader_stage_create_infos              = NULL;
-    VkVertexInputBindingDescription* vertex_input_binding_descriptions      = NULL;
-    VkVertexInputAttributeDescription* vertex_input_attribute_descriptions  = NULL;
-    VkPipelineColorBlendAttachmentState* vk_attachement_states              = NULL;
-    VkFormat* vk_color_attachement_formats                                  = NULL;
+    VkPipelineShaderStageCreateInfo* shader_stage_create_infos      = NULL;
+    VkVertexInputBindingDescription* input_binding_descriptions     = NULL;
+    VkVertexInputAttributeDescription* input_attribute_descriptions = NULL;
+    VkFormat* vk_color_attachement_formats                          = NULL;
 
     shader_stage_create_infos = malloc(shader_stages->stage_count * sizeof *shader_stage_create_infos);
     if (!shader_stage_create_infos)
         goto cleanup;
-    vertex_input_binding_descriptions = malloc(vertex_input_state->binding_count * sizeof *vertex_input_binding_descriptions);
-    if (!vertex_input_binding_descriptions)
-        goto cleanup;
-    vertex_input_attribute_descriptions = malloc(vertex_input_state->attribute_count * sizeof *vertex_input_attribute_descriptions);
-    if (!vertex_input_attribute_descriptions)
-        goto cleanup;
-    if (color_blend_state->attachement_state_count) {
-        vk_attachement_states = malloc(color_blend_state->attachement_state_count * sizeof *vk_attachement_states);
-        if (!vk_attachement_states)
+    if (vertex_input_state->binding_count) {
+        input_binding_descriptions = malloc(vertex_input_state->binding_count * sizeof *input_binding_descriptions);
+        if (!input_binding_descriptions)
+            goto cleanup;
+    }
+    if (vertex_input_state->attribute_count) {
+        input_attribute_descriptions = malloc(vertex_input_state->attribute_count * sizeof *input_attribute_descriptions);
+        if (!input_attribute_descriptions)
             goto cleanup;
     }
     if (rendering_info->format_count) {
@@ -1459,16 +1390,16 @@ hny_graphics_pipeline_t* hny_graphics_pipeline_create(
     for (u32 i = 0; i < vertex_input_state->binding_count; ++i) {
         if (limits.maxVertexInputBindingStride < vertex_input_state->bindings[i].stride)
             goto cleanup;
-        vertex_input_binding_descriptions[i] = (VkVertexInputBindingDescription) {
+        input_binding_descriptions[i] = (VkVertexInputBindingDescription) {
             .binding    = vertex_input_state->bindings[i].binding,
             .stride     = vertex_input_state->bindings[i].stride,
-            .inputRate  = hny2vk_vertex_input_rate(vertex_input_state->bindings[i].input_rate) 
+            .inputRate  = hny2vk_vertex_input_rate(vertex_input_state->bindings[i].input_rate)
         };
     }
     for (u32 i = 0; i < vertex_input_state->attribute_count; ++i) {
         if (limits.maxVertexInputAttributeOffset < vertex_input_state->attributes[i].offset)
             goto cleanup;
-        vertex_input_attribute_descriptions[i] = (VkVertexInputAttributeDescription) {
+        input_attribute_descriptions[i] = (VkVertexInputAttributeDescription) {
             .location   = vertex_input_state->attributes[i].location,
             .binding    = vertex_input_state->attributes[i].binding,
             .format     = hny2vk_vertex_buffer_format(vertex_input_state->attributes[i].format),
@@ -1480,9 +1411,9 @@ hny_graphics_pipeline_t* hny_graphics_pipeline_create(
         .pNext                              = NULL,
         .flags                              = 0,
         .vertexBindingDescriptionCount      = vertex_input_state->binding_count,
-        .pVertexBindingDescriptions         = vertex_input_binding_descriptions,
+        .pVertexBindingDescriptions         = input_binding_descriptions,
         .vertexAttributeDescriptionCount    = vertex_input_state->attribute_count,
-        .pVertexAttributeDescriptions       = vertex_input_attribute_descriptions
+        .pVertexAttributeDescriptions       = input_attribute_descriptions
     };
 
     // ===== input assembly state
@@ -1499,10 +1430,10 @@ hny_graphics_pipeline_t* hny_graphics_pipeline_create(
         .sType          = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
         .pNext          = NULL,
         .flags          = 0,
-        .viewportCount  = viewport_state->viewport_scissor_count,
+        .viewportCount  = viewport_state->viewport_count,
         .pViewports     = NULL, // NULL w/ dynamic state
-        .scissorCount   = viewport_state->viewport_scissor_count,
-        .pScissors      = NULL 
+        .scissorCount   = viewport_state->viewport_count,
+        .pScissors      = NULL  // NULL w/ dynamic state
     };
 
     // ===== rasterization state
@@ -1536,117 +1467,41 @@ hny_graphics_pipeline_t* hny_graphics_pipeline_create(
     };
 
     // ===== depth stencil state
-    VkPipelineDepthStencilStateCreateInfo pipeline_depth_stencil_state_create_info = {
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
-        .pNext = NULL,
-        .flags = 0,
-        .depthTestEnable = depth_stencil_state->depth_test,
-        .depthWriteEnable = depth_stencil_state->depth_write,
-        .depthCompareOp = hny2vk_compare_op(depth_stencil_state->compare_op),
-        .depthBoundsTestEnable = depth_stencil_state->depth_bounds_test,
-        .stencilTestEnable = depth_stencil_state->stencil_test,
-        .front = {
-            .failOp = hny2vk_stencil_op(depth_stencil_state->front.fail_op),
-            .passOp = hny2vk_stencil_op(depth_stencil_state->front.pass_op),
-            .depthFailOp = hny2vk_stencil_op(depth_stencil_state->front.depth_fail_op),
-            .compareOp = hny2vk_compare_op(depth_stencil_state->front.compare_op),
-            .compareMask = depth_stencil_state->front.compare_mask,
-            .writeMask = depth_stencil_state->front.write_mask,
-            .reference = depth_stencil_state->front.reference
-        },
-        .back = {
-            .failOp = hny2vk_stencil_op(depth_stencil_state->back.fail_op),
-            .passOp = hny2vk_stencil_op(depth_stencil_state->back.pass_op),
-            .depthFailOp = hny2vk_stencil_op(depth_stencil_state->back.depth_fail_op),
-            .compareOp = hny2vk_compare_op(depth_stencil_state->back.compare_op),
-            .compareMask = depth_stencil_state->back.compare_mask,
-            .writeMask = depth_stencil_state->back.write_mask,
-            .reference = depth_stencil_state->back.reference
-        },
-        .minDepthBounds = depth_stencil_state->min_depth_bounds,
-        .maxDepthBounds = depth_stencil_state->max_depth_bounds
-    };
+    //       not implemented yet
 
     // ===== color blend state
-    for (u32 i = 0; i < color_blend_state->attachement_state_count; ++i) {
-        if (!device->feature_cache.dual_src_blend && (
-                color_blend_state->attachement_states[i].src_blend_factor == HNY_BLEND_FACTOR_SRC1_COLOR ||
-                color_blend_state->attachement_states[i].src_blend_factor == HNY_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR ||
-                color_blend_state->attachement_states[i].src_blend_factor == HNY_BLEND_FACTOR_SRC1_ALPHA ||
-                color_blend_state->attachement_states[i].src_blend_factor == HNY_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA ||
-                color_blend_state->attachement_states[i].dst_blend_factor == HNY_BLEND_FACTOR_SRC1_COLOR ||
-                color_blend_state->attachement_states[i].dst_blend_factor == HNY_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR ||
-                color_blend_state->attachement_states[i].dst_blend_factor == HNY_BLEND_FACTOR_SRC1_ALPHA ||
-                color_blend_state->attachement_states[i].dst_blend_factor == HNY_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA ||
-                color_blend_state->attachement_states[i].src_alpha_blend_factor == HNY_BLEND_FACTOR_SRC1_COLOR ||
-                color_blend_state->attachement_states[i].src_alpha_blend_factor == HNY_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR ||
-                color_blend_state->attachement_states[i].src_alpha_blend_factor == HNY_BLEND_FACTOR_SRC1_ALPHA ||
-                color_blend_state->attachement_states[i].src_alpha_blend_factor == HNY_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA ||
-                color_blend_state->attachement_states[i].dst_alpha_blend_factor == HNY_BLEND_FACTOR_SRC1_COLOR ||
-                color_blend_state->attachement_states[i].dst_alpha_blend_factor == HNY_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR ||
-                color_blend_state->attachement_states[i].dst_alpha_blend_factor == HNY_BLEND_FACTOR_SRC1_ALPHA ||
-                color_blend_state->attachement_states[i].dst_alpha_blend_factor == HNY_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA))
-            goto cleanup;
-        if (!i && (
-                color_blend_state->attachement_states[i-1].blend_enable
-                    != color_blend_state->attachement_states[i].blend_enable ||          
-                color_blend_state->attachement_states[i-1].src_blend_factor
-                    != color_blend_state->attachement_states[i].src_blend_factor ||      
-                color_blend_state->attachement_states[i-1].dst_blend_factor 
-                    != color_blend_state->attachement_states[i].dst_blend_factor ||      
-                color_blend_state->attachement_states[i-1].blend_op
-                    != color_blend_state->attachement_states[i].blend_op ||     
-                color_blend_state->attachement_states[i-1].src_alpha_blend_factor
-                    != color_blend_state->attachement_states[i].src_alpha_blend_factor ||
-                color_blend_state->attachement_states[i-1].dst_alpha_blend_factor
-                    != color_blend_state->attachement_states[i].dst_alpha_blend_factor ||
-                color_blend_state->attachement_states[i-1].alpha_blend_op
-                    != color_blend_state->attachement_states[i].alpha_blend_op ||        
-                color_blend_state->attachement_states[i-1].color_write_mask
-                    != color_blend_state->attachement_states[i].color_write_mask))
-            goto cleanup;
+    //       not implemented yet
+    VkPipelineColorBlendAttachmentState pipeline_color_blend_attachment_state = {
+        .blendEnable = VK_FALSE,
+        .colorWriteMask =
+            VK_COLOR_COMPONENT_R_BIT |
+            VK_COLOR_COMPONENT_G_BIT |
+            VK_COLOR_COMPONENT_B_BIT |
+            VK_COLOR_COMPONENT_A_BIT
+    };
 
-        vk_attachement_states[i] = (VkPipelineColorBlendAttachmentState) {
-            .blendEnable            = color_blend_state->attachement_states[i].blend_enable,
-            .srcColorBlendFactor    = hny2vk_blend_factor(color_blend_state->attachement_states[i].src_blend_factor),
-            .dstColorBlendFactor    = hny2vk_blend_factor(color_blend_state->attachement_states[i].dst_blend_factor),
-            .colorBlendOp           = hny2vk_blend_op(color_blend_state->attachement_states[i].blend_op),
-            .srcAlphaBlendFactor    = hny2vk_blend_factor(color_blend_state->attachement_states[i].src_alpha_blend_factor),
-            .dstAlphaBlendFactor    = hny2vk_blend_factor(color_blend_state->attachement_states[i].dst_alpha_blend_factor),
-            .alphaBlendOp           = hny2vk_blend_op(color_blend_state->attachement_states[i].alpha_blend_op),
-            .colorWriteMask         = hny2vk_color_component_flags(color_blend_state->attachement_states[i].color_write_mask)
-        };
-    }
     VkPipelineColorBlendStateCreateInfo pipeline_color_blend_state_create_info = {
-        .sType              = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
-        .pNext              = NULL,
-        .flags              = 0,
-        .logicOpEnable      = color_blend_state->logic_op_enable,
-        .logicOp            = hny2vk_logic_op(color_blend_state->logic_op),
-        .attachmentCount    = color_blend_state->attachement_state_count,
-        .pAttachments       = vk_attachement_states,
-        .blendConstants     = {
-            color_blend_state->blend_constants[0],
-            color_blend_state->blend_constants[1],
-            color_blend_state->blend_constants[2],
-            color_blend_state->blend_constants[3]
-        }
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+        .logicOpEnable = VK_FALSE,
+        .attachmentCount = 1,
+        .pAttachments = &pipeline_color_blend_attachment_state
     };
 
     // ===== rendering info
     for (u32 i = 0; i < rendering_info->format_count; ++i) {
         vk_color_attachement_formats[i] = hny2vk_color_attachement_format(rendering_info->formats[i]);
     }
+
     VkPipelineRenderingCreateInfo pipeline_rendering_create_info = {
         .sType                      = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
         .pNext                      = NULL,
         .viewMask                   = rendering_info->view_mask,
         .colorAttachmentCount       = rendering_info->format_count,
         .pColorAttachmentFormats    = vk_color_attachement_formats,
-        .depthAttachmentFormat      = hny2vk_depth_stencil_format(rendering_info->depth_format),
-        .stencilAttachmentFormat    = hny2vk_depth_stencil_format(rendering_info->stencil_format)
+        .depthAttachmentFormat      = VK_FORMAT_UNDEFINED,
+        .stencilAttachmentFormat    = VK_FORMAT_UNDEFINED
     };
-    
+
     // ===== graphics pipeline
     VkGraphicsPipelineCreateInfo graphics_pipeline_create_info = {
         .sType                  = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
@@ -1660,7 +1515,7 @@ hny_graphics_pipeline_t* hny_graphics_pipeline_create(
         .pViewportState         = &pipeline_viewport_state_create_info,
         .pRasterizationState    = &pipeline_rasterization_state_create_info,
         .pMultisampleState      = &pipeline_multisample_state_create_info,
-        .pDepthStencilState     = &pipeline_depth_stencil_state_create_info,
+        .pDepthStencilState     = NULL,
         .pColorBlendState       = &pipeline_color_blend_state_create_info,
         .pDynamicState          = &pipeline_dynamic_state_create_info,
         .layout                 = layout->vk_pipeline_layout,
@@ -1669,7 +1524,7 @@ hny_graphics_pipeline_t* hny_graphics_pipeline_create(
         .basePipelineHandle     = VK_NULL_HANDLE,
         .basePipelineIndex      = 0
     };
-    result = device->vk_device_table.vkCreateGraphicsPipelines(
+    VkResult result = device->vk_device_table.vkCreateGraphicsPipelines(
         device->vk_device,
         VK_NULL_HANDLE,
         1,
@@ -1680,15 +1535,16 @@ hny_graphics_pipeline_t* hny_graphics_pipeline_create(
     if (result != VK_SUCCESS)
         goto cleanup;
 
-    fail = true;
+    hny_graphics_pipeline->device = layout->device;
+
+    fail = false;
     cleanup:
+        free(shader_stage_create_infos);
+        free(input_binding_descriptions);
+        free(input_attribute_descriptions);
+        free(vk_color_attachement_formats);
         if (fail)
             free(hny_graphics_pipeline);
-        free(shader_stage_create_infos);
-        free(vertex_input_binding_descriptions);
-        free(vertex_input_attribute_descriptions);
-        free(vk_attachement_states);
-        free(vk_color_attachement_formats);
         return fail ? NULL : hny_graphics_pipeline;
 }
 
@@ -1701,6 +1557,449 @@ void hny_graphics_pipeline_destroy(hny_graphics_pipeline_t* graphics_pipeline) {
         );
         free(graphics_pipeline);
     }
+}
+
+// ========== hny_command_pool_t, (VkCommandPool) ========== //
+struct hny_command_pool_t {
+    const hny_device_t* device;
+    VkCommandPool       vk_command_pool;
+};
+
+hny_command_pool_t* hny_command_pool_create(const hny_device_t* device) {
+    if (!device)
+        return NULL;
+
+    bool fail       = true;
+    VkResult result = VK_SUCCESS;
+        
+    hny_command_pool_t* hny_command_pool = calloc(1, sizeof *hny_command_pool);
+    if (!hny_command_pool)
+        return NULL;
+
+    VkCommandPoolCreateInfo command_pool_create_info = {
+        .sType              = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+        .pNext              = NULL,
+        .flags              = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
+        .queueFamilyIndex   = device->queue_family_index
+    };
+
+    result = device->vk_device_table.vkCreateCommandPool(
+        device->vk_device,
+        &command_pool_create_info,
+        NULL,
+        &hny_command_pool->vk_command_pool
+    );
+    if (result != VK_SUCCESS)
+        goto cleanup;
+
+    hny_command_pool->device = device;
+
+    fail = false;
+    cleanup:
+        if (fail)
+            free(hny_command_pool);
+        return fail ? NULL : hny_command_pool;
+} 
+
+void hny_command_pool_destroy(hny_command_pool_t* command_pool) {
+    if (command_pool) {
+        command_pool->device->vk_device_table.vkDestroyCommandPool(
+            command_pool->device->vk_device,
+            command_pool->vk_command_pool,
+            NULL
+        );
+        free(command_pool);
+    }
+} 
+
+// ========== hny_command_buffer_array_t (VkCommandBuffer*) ========== //
+struct hny_command_buffer_array_t {
+    const hny_command_pool_t*   command_pool;
+    VkCommandBuffer*            vk_command_buffers;
+    u32                         vk_command_buffer_count;
+};
+
+hny_command_buffer_array_t* hny_command_buffer_array_allocate(
+    const hny_command_pool_t* command_pool,
+    hny_command_buffer_level_t level,
+    uint32_t count
+) {
+    if (!command_pool)
+        return NULL;
+
+    bool fail       = true;
+    VkResult result = VK_SUCCESS;
+
+    hny_command_buffer_array_t* hny_command_buffer_array = calloc(1, sizeof *hny_command_buffer_array);
+    if (!hny_command_buffer_array)
+        return NULL;
+
+    hny_command_buffer_array->vk_command_buffers = malloc(count * sizeof *hny_command_buffer_array->vk_command_buffers);
+    if (!hny_command_buffer_array->vk_command_buffers)
+        goto cleanup;
+
+    VkCommandBufferAllocateInfo command_buffer_allocate_info = {
+        .sType              = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+        .pNext              = NULL,
+        .commandPool        = command_pool->vk_command_pool,
+        .level              = hny2vk_command_buffer_level(level),
+        .commandBufferCount = count
+    };
+
+    result = command_pool->device->vk_device_table.vkAllocateCommandBuffers(
+        command_pool->device->vk_device,
+        &command_buffer_allocate_info,
+        hny_command_buffer_array->vk_command_buffers
+    );
+    if (result != VK_SUCCESS)
+        goto cleanup;
+
+    hny_command_buffer_array->command_pool = command_pool;
+    hny_command_buffer_array->vk_command_buffer_count = count;
+
+    fail = false;
+    cleanup:
+        if (fail) {
+            free(hny_command_buffer_array->vk_command_buffers);
+            free(hny_command_buffer_array);
+        }
+        return fail ? NULL : hny_command_buffer_array;
+}
+
+void hny_command_buffer_array_destroy(hny_command_buffer_array_t* command_buffer_array) {
+    if (command_buffer_array) {
+        free(command_buffer_array->vk_command_buffers);
+        free(command_buffer_array);
+    }
+}
+
+// queue family index hardcoded into device
+void hny_transition_image_layout(
+    const hny_command_buffer_array_t* command_buffer_array,
+    uint32_t index,
+    VkPipelineStageFlags src_stage_mask,
+    VkAccessFlags src_access_mask,
+    VkPipelineStageFlags dst_stage_mask,
+    VkAccessFlags dst_access_mask,
+    VkImageLayout old_layout,
+    VkImageLayout new_layout,
+    VkImage image
+) {
+    VkImageMemoryBarrier2 image_memory_barrier = {
+        .sType                  = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+        .pNext                  = NULL,
+        .srcStageMask           = src_stage_mask,
+        .srcAccessMask          = src_access_mask,
+        .dstStageMask           = dst_stage_mask,
+        .dstAccessMask          = dst_access_mask,
+        .oldLayout              = old_layout,
+        .newLayout              = new_layout,
+        .srcQueueFamilyIndex    = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex    = VK_QUEUE_FAMILY_IGNORED,
+        .image                  = image,
+        .subresourceRange       = {
+            .aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT,
+            .baseMipLevel   = 0,
+            .levelCount     = 1,
+            .baseArrayLayer = 0,
+            .layerCount     = 1
+        }
+    };
+    VkDependencyInfo dependency_info = {
+        .sType                      = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        .pNext                      = NULL,  
+        .dependencyFlags            = 0,
+        .memoryBarrierCount         = 0,
+        .pMemoryBarriers            = NULL,
+        .bufferMemoryBarrierCount   = 0,
+        .pBufferMemoryBarriers      = NULL,
+        .imageMemoryBarrierCount    = 1,
+        .pImageMemoryBarriers       = &image_memory_barrier
+    };
+
+    command_buffer_array->command_pool->device->vk_device_table.vkCmdPipelineBarrier2(
+        command_buffer_array->vk_command_buffers[index],
+        &dependency_info
+    );
+}
+
+void hny_command_buffer_record(
+    const hny_command_buffer_array_t* command_buffer_array,
+    uint32_t command_buffer_index,
+    const hny_swapchain_t* swapchain,
+    uint32_t swapchain_image_index,
+    const hny_graphics_pipeline_t* pipeline
+) {
+    VkCommandBufferBeginInfo command_buffer_begin_info = {
+        .sType              = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .pNext              = NULL,
+        .flags              = 0,
+        .pInheritanceInfo   = NULL // relevant for secondary command buffers
+    };
+
+    command_buffer_array->command_pool->device->vk_device_table.vkBeginCommandBuffer(
+        command_buffer_array->vk_command_buffers[command_buffer_index],
+        &command_buffer_begin_info
+    );
+
+    hny_transition_image_layout(
+        command_buffer_array,
+        command_buffer_index,
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_ACCESS_NONE,
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+        VK_IMAGE_LAYOUT_UNDEFINED,
+        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        swapchain->vk_images[swapchain_image_index]
+    );
+
+    // !!! incomplete !!!
+    const VkRenderingAttachmentInfo rendering_attachement_info = {
+        .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        .pNext = NULL,
+        .imageView = swapchain->vk_image_views[swapchain_image_index],
+        .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        .resolveMode = 0,
+        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+        .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+        .clearValue = { .color = { .float32 = {0.0f, 0.0f, 0.0f, 1.0f}}}
+    };
+    const VkRenderingInfo rendering_info = {
+       .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+       .pNext = NULL,
+       .flags = 0,
+       .renderArea = {.offset = {.x = 0, .y = 0}, .extent = swapchain->vk_extent},
+       .layerCount = 1,
+       .viewMask = 0,
+       .colorAttachmentCount = 1,
+       .pColorAttachments = &rendering_attachement_info,
+       .pDepthAttachment = NULL,
+       .pStencilAttachment = NULL
+    };
+
+    command_buffer_array->command_pool->device->vk_device_table.vkCmdBeginRendering(
+        command_buffer_array->vk_command_buffers[command_buffer_index],
+        &rendering_info
+    );
+
+    command_buffer_array->command_pool->device->vk_device_table.vkCmdBindPipeline(
+        command_buffer_array->vk_command_buffers[command_buffer_index],
+        VK_PIPELINE_BIND_POINT_GRAPHICS,
+        pipeline->vk_pipeline
+    );
+
+    command_buffer_array->command_pool->device->vk_device_table.vkCmdSetViewport(
+        command_buffer_array->vk_command_buffers[command_buffer_index],
+        0,
+        1,
+        &(const VkViewport) {
+            .x = 0.0f, .y = 0.0f,
+            .width = (float) swapchain->vk_extent.width,
+            .height = (float) swapchain->vk_extent.height,
+            .minDepth = 0.0f,
+            .maxDepth = 1.0f
+        }
+    );
+
+    command_buffer_array->command_pool->device->vk_device_table.vkCmdSetScissor(
+        command_buffer_array->vk_command_buffers[command_buffer_index],
+        0,
+        1,
+        &(const VkRect2D) {.offset = {.x = 0, .y = 0}, .extent = swapchain->vk_extent}
+    );
+
+    command_buffer_array->command_pool->device->vk_device_table.vkCmdDraw(
+        command_buffer_array->vk_command_buffers[command_buffer_index],
+        3, 1, 0, 0
+    );
+
+    command_buffer_array->command_pool->device->vk_device_table.vkCmdEndRendering(
+        command_buffer_array->vk_command_buffers[command_buffer_index]
+    );
+
+    hny_transition_image_layout(
+        command_buffer_array,
+        command_buffer_index,
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+        VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+        VK_ACCESS_NONE,
+        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+        swapchain->vk_images[swapchain_image_index]
+    );
+
+    command_buffer_array->command_pool->device->vk_device_table.vkEndCommandBuffer(
+        command_buffer_array->vk_command_buffers[command_buffer_index]
+    );
+}
+
+// ===== dirty sync object
+struct hny_sync_object_t {
+    const hny_device_t* device;
+    VkSemaphore present, render;
+    VkFence draw;
+};
+
+hny_sync_object_t* hny_sync_objects_create(const hny_device_t* device) {
+    if (!device)
+        return NULL;
+
+    bool fail       = true;
+    VkResult result = VK_SUCCESS;
+
+    hny_sync_object_t* hny_sync_object = calloc(1, sizeof *hny_sync_object);
+    if (!hny_sync_object)
+        return NULL;
+
+    VkSemaphoreCreateInfo semaphore_create_info = {
+        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+        .pNext = NULL,
+        .flags = 0
+    };
+    result = device->vk_device_table.vkCreateSemaphore(
+        device->vk_device,
+        &semaphore_create_info,
+        NULL,
+        &hny_sync_object->present
+    );
+    if (result != VK_SUCCESS)
+        goto cleanup;
+    result = device->vk_device_table.vkCreateSemaphore(
+        device->vk_device,
+        &semaphore_create_info,
+        NULL,
+        &hny_sync_object->render
+    );
+    if (result != VK_SUCCESS)
+        goto cleanup;
+
+    VkFenceCreateInfo fence_create_info = {
+        .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+        .pNext = NULL,
+        .flags = VK_FENCE_CREATE_SIGNALED_BIT
+    };
+    result = device->vk_device_table.vkCreateFence(
+        device->vk_device,
+        &fence_create_info,
+        NULL,
+        &hny_sync_object->draw
+    );
+    if (result != VK_SUCCESS)
+        goto cleanup;
+
+    hny_sync_object->device = device;
+
+    fail = false;
+    cleanup:
+        if (fail)
+            free(hny_sync_object);
+        return fail ? NULL : hny_sync_object;
+}
+
+void hny_sync_object_destroy(hny_sync_object_t* sync_object) {
+    if (sync_object) {
+        sync_object->device->vk_device_table.vkDestroySemaphore(
+            sync_object->device->vk_device,
+            sync_object->present,
+            NULL
+        );
+        sync_object->device->vk_device_table.vkDestroySemaphore(
+            sync_object->device->vk_device,
+            sync_object->render,
+            NULL
+        );
+        sync_object->device->vk_device_table.vkDestroyFence(
+            sync_object->device->vk_device,
+            sync_object->draw,
+            NULL
+        );
+        free(sync_object);
+    }
+}
+
+void hny_sync_object_draw_frame(
+    const hny_sync_object_t* sync_object,
+    const hny_swapchain_t* swapchain,
+    const hny_command_buffer_array_t* command_buffer_array,
+    uint32_t command_buffer_index,
+    const hny_graphics_pipeline_t* pipeline
+) {
+    if (!sync_object)
+        return;
+
+    sync_object->device->vk_device_table.vkWaitForFences(
+        sync_object->device->vk_device,
+        1,
+        &sync_object->draw,
+        VK_TRUE,
+        UINT64_MAX
+    );
+    sync_object->device->vk_device_table.vkResetFences(
+        sync_object->device->vk_device,
+        1,
+        &sync_object->draw
+    );
+
+    u32 swapchain_index;
+    sync_object->device->vk_device_table.vkAcquireNextImageKHR(
+        sync_object->device->vk_device,
+        swapchain->vk_swapchain,
+        UINT64_MAX,
+        sync_object->present,
+        NULL,
+        &swapchain_index
+    );
+
+    hny_command_buffer_record(
+        command_buffer_array,
+        command_buffer_index,
+        swapchain,
+        swapchain_index,
+        pipeline
+    );
+
+    command_buffer_array->command_pool->device->vk_device_table.vkQueueWaitIdle(
+        command_buffer_array->command_pool->device->vk_queue
+    );
+
+    VkPipelineStageFlagBits wait_dst_stage_mask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    const VkSubmitInfo submit_info = {
+        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        .pNext = NULL,
+        .waitSemaphoreCount = 1,
+        .pWaitSemaphores = &sync_object->present,
+        .pWaitDstStageMask = &wait_dst_stage_mask,
+        .commandBufferCount = 1,
+        .pCommandBuffers = &command_buffer_array->vk_command_buffers[command_buffer_index],
+        .signalSemaphoreCount = 1,
+        .pSignalSemaphores = &sync_object->render
+    };
+    command_buffer_array->command_pool->device->vk_device_table.vkQueueSubmit(
+        command_buffer_array->command_pool->device->vk_queue,
+        1,
+        &submit_info,
+        sync_object->draw
+    );
+
+    const VkPresentInfoKHR present_info = {
+        .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
+        .waitSemaphoreCount = 1,
+        .pWaitSemaphores = &sync_object->render,
+        .swapchainCount = 1,
+        .pSwapchains = &swapchain->vk_swapchain,
+        .pImageIndices = &swapchain_index
+    };
+
+    command_buffer_array->command_pool->device->vk_device_table.vkQueuePresentKHR(
+        command_buffer_array->command_pool->device->vk_queue,
+        &present_info
+    );
+}
+
+void hny_wait_idle(const hny_device_t* device) {
+    device->vk_device_table.vkQueueWaitIdle(device->vk_queue);
 }
 
 bool hny_vk_init(void) {

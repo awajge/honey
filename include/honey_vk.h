@@ -4,78 +4,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-typedef enum hny_logic_op_t {
-    HNY_LOGIC_OP_CLEAR,
-    HNY_LOGIC_OP_AND,
-    HNY_LOGIC_OP_AND_REVERSE,
-    HNY_LOGIC_OP_COPY,
-    HNY_LOGIC_OP_AND_INVERTED,
-    HNY_LOGIC_OP_NO_OP,
-    HNY_LOGIC_OP_XOR,
-    HNY_LOGIC_OP_OR,
-    HNY_LOGIC_OP_NOR,
-    HNY_LOGIC_OP_EQUIVALENT,
-    HNY_LOGIC_OP_INVERT,
-    HNY_LOGIC_OP_OR_REVERSE,
-    HNY_LOGIC_OP_COPY_INVERTED,
-    HNY_LOGIC_OP_OR_INVERTED,
-    HNY_LOGIC_OP_NAND,
-    HNY_LOGIC_OP_SET
-} hny_logic_op_t;
-
-typedef enum hny_blend_op_t {
-    HNY_BLEND_OP_ADD,
-    HNY_BLEND_OP_SUBTRACT,
-    HNY_BLEND_OP_REVERSE_SUBTRACT,
-    HNY_BLEND_OP_MIN,
-    HNY_BLEND_OP_MAX
-} hny_blend_op_t;
-
-typedef enum hny_blend_factor_t {
-    HNY_BLEND_FACTOR_ZERO,
-    HNY_BLEND_FACTOR_ONE,
-    HNY_BLEND_FACTOR_SRC_COLOR,
-    HNY_BLEND_FACTOR_ONE_MINUS_SRC_COLOR,
-    HNY_BLEND_FACTOR_DST_COLOR,
-    HNY_BLEND_FACTOR_ONE_MINUS_DST_COLOR,
-    HNY_BLEND_FACTOR_SRC_ALPHA,
-    HNY_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
-    HNY_BLEND_FACTOR_DST_ALPHA,
-    HNY_BLEND_FACTOR_ONE_MINUS_DST_ALPHA,
-    HNY_BLEND_FACTOR_CONSTANT_COLOR,
-    HNY_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR,
-    HNY_BLEND_FACTOR_CONSTANT_ALPHA,
-    HNY_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA,
-    HNY_BLEND_FACTOR_SRC_ALPHA_SATURATE,
-    HNY_BLEND_FACTOR_SRC1_COLOR,
-    HNY_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR,
-    HNY_BLEND_FACTOR_SRC1_ALPHA,
-    HNY_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA
-} hny_blend_factor_t;
-
-typedef enum hny_stencil_op_t {
-    HNY_STENCIL_OP_KEEP,
-    HNY_STENCIL_OP_ZERO,
-    HNY_STENCIL_OP_REPLACE,
-    HNY_STENCIL_OP_INCREMENT_AND_CLAMP,
-    HNY_STENCIL_OP_DECREMENT_AND_CLAMP,
-    HNY_STENCIL_OP_INVERT,
-    HNY_STENCIL_OP_INCREMENT_AND_WRAP,
-    HNY_STENCIL_OP_DECREMENT_AND_WRAP
-} hny_stencil_op_t;
-
-typedef enum hny_compare_op_t {
-    HNY_COMPARE_OP_NEVER,
-    HNY_COMPARE_OP_LESS,
-    HNY_COMPARE_OP_EQUAL,
-    HNY_COMPARE_OP_LESS_OR_EQUAL,
-    HNY_COMPARE_OP_GREATER,
-    HNY_COMPARE_OP_NOT_EQUAL,
-    HNY_COMPARE_OP_GREATER_OR_EQUAL,
-    HNY_COMPARE_OP_ALWAYS
-} hny_compare_op_t;
 
 typedef enum hny_format_t {
+    HNY_FORMAT_UNEDFINED,
     // sub-byte components
     HNY_FORMAT_R5G6B5_UNORM_PACK16,         //      CA
     HNY_FORMAT_A1R5G5B5_UNORM_PACK16,       //      CA
@@ -133,12 +64,6 @@ typedef enum hny_format_t {
     HNY_FORMAT_R32G32B32A32_UINT,           //  VB  CA
     HNY_FORMAT_R32G32B32A32_SINT,           //  VB  CA
     HNY_FORMAT_R32G32B32A32_SFLOAT,         //  VB  CA
-    // depth-stencil types (at least 1 in each * category is supported)
-    HNY_FORMAT_D16_UNORM,                   //          DS
-    HNY_FORMAT_X8_D24_UNORM_PACK32,         //          DS*
-    HNY_FORMAT_D32_SFLOAT,                  //          DS*
-    HNY_FORMAT_D24_UNORM_S8_UINT,           //          DS**
-    HNY_FORMAT_D32_SFLOAT_S8_UINT           //          DS**
 } hny_format_t;
 
 typedef enum hny_vertex_input_rate_t {
@@ -188,13 +113,10 @@ typedef enum hny_shader_stage_t {
     HNY_SHADER_STAGE_FRAGMENT
 } hny_shader_stage_t;
 
-typedef enum hny_color_component_flag_bits_t {
-    HNY_COLOR_COMPONENT_R_BIT   = 0x00000001,
-    HNY_COLOR_COMPONENT_G_BIT   = 0x00000002,
-    HNY_COLOR_COMPONENT_B_BIT   = 0x00000004,
-    HNY_COLOR_COMPONENT_A_BIT   = 0x00000008
-} hny_color_component_bit_t;
-typedef uint32_t hny_color_component_flags_t;
+typedef enum hny_command_buffer_level_t {
+    HNY_COMMAND_BUFFER_LEVEL_PRIMARY,
+    HNY_COMMAND_BUFFER_LEVEL_SECONDARY
+} hny_command_buffer_level_t;
 
 // preference->discrete->integrated->virtual->cpu
 typedef enum hny_processor_type_t {
@@ -220,27 +142,8 @@ typedef struct hny_swapchain_t hny_swapchain_t;
 typedef struct hny_shader_module_t hny_shader_module_t;
 typedef struct hny_pipeline_layout_t hny_pipeline_layout_t;
 typedef struct hny_graphics_pipeline_t hny_graphics_pipeline_t;
-
-typedef struct hny_color_blend_attachment_state_t {
-    bool                        blend_enable;
-    hny_blend_factor_t          src_blend_factor;
-    hny_blend_factor_t          dst_blend_factor;
-    hny_blend_op_t              blend_op;
-    hny_blend_factor_t          src_alpha_blend_factor;
-    hny_blend_factor_t          dst_alpha_blend_factor;
-    hny_blend_op_t              alpha_blend_op;
-    hny_color_component_flags_t color_write_mask;
-} hny_color_blend_attachment_state_t;
-
-typedef struct hny_stencil_op_state {
-    hny_stencil_op_t    fail_op;
-    hny_stencil_op_t    pass_op;
-    hny_stencil_op_t    depth_fail_op;
-    hny_compare_op_t    compare_op;
-    uint32_t            compare_mask;
-    uint32_t            write_mask;
-    uint32_t            reference;
-} hny_stencil_op_state;
+typedef struct hny_command_pool_t hny_command_pool_t;
+typedef struct hny_command_buffer_array_t hny_command_buffer_array_t;
 
 typedef struct hny_vertex_binding_t {
     uint32_t                binding;
@@ -280,7 +183,8 @@ typedef struct hny_pipeline_input_assembly_state_t {
 } hny_pipeline_input_assembly_state_t;
 
 typedef struct hny_pipeline_viewport_state_t {
-    uint32_t viewport_scissor_count;
+    uint32_t viewport_count;
+    uint32_t scissor_count;
 } hny_pipeline_viewport_state_t;
 
 typedef struct hny_rasterization_state_t {
@@ -304,32 +208,10 @@ typedef struct hny_pipeline_multisample_state_t {
     bool                alpha_to_one;
 } hny_pipeline_multisample_state_t;
 
-typedef struct hny_pipeline_depth_stencil_state_t {
-    bool                    depth_test;
-    bool                    depth_write;
-    hny_compare_op_t        compare_op;
-    bool                    depth_bounds_test;
-    bool                    stencil_test;
-    hny_stencil_op_state    front;
-    hny_stencil_op_state    back;
-    float                   min_depth_bounds;
-    float                   max_depth_bounds;
-} hny_pipeline_depth_stencil_state_t;
-
-typedef struct hny_pipeline_color_blend_state_t {
-    const hny_color_blend_attachment_state_t*   attachement_states;
-    uint32_t                                    attachement_state_count;
-    bool                                        logic_op_enable;
-    hny_logic_op_t                              logic_op;
-    float                                       blend_constants[4];
-} hny_pipeline_color_blend_state_t;
-
 typedef struct hny_pipeline_rendering_info_t {
     uint32_t            view_mask;
     const hny_format_t* formats;
     uint32_t            format_count;
-    hny_format_t        depth_format;
-    hny_format_t        stencil_format;
 } hny_pipeline_rendering_info_t;
 
 hny_instance_t* hny_instance_create(const char* name, uint32_t variant, uint32_t major, uint32_t minor, uint32_t patch);
@@ -343,6 +225,7 @@ hny_swapchain_t* hny_swapchain_create(
     hny_present_mode_t pref
 );
 hny_shader_module_t* hny_shader_module_create(const hny_device_t* device, const char* path);
+hny_pipeline_layout_t* hny_pipeline_layout_create(const hny_device_t* device);
 hny_graphics_pipeline_t* hny_graphics_pipeline_create(
     const hny_pipeline_shader_stages_t* shader_stages,
     const hny_pipeline_vertex_input_state_t* vertex_input_state,
@@ -350,18 +233,39 @@ hny_graphics_pipeline_t* hny_graphics_pipeline_create(
     const hny_pipeline_viewport_state_t* viewport_state,
     const hny_rasterization_state_t* rasterization_state,
     const hny_pipeline_multisample_state_t* multisample_state,
-    const hny_pipeline_depth_stencil_state_t* depth_stencil_state,
-    const hny_pipeline_color_blend_state_t* color_blend_state,
     const hny_pipeline_rendering_info_t* rendering_info,
     const hny_pipeline_layout_t* layout
 );
+hny_command_pool_t* hny_command_pool_create(const hny_device_t* device);
+hny_command_buffer_array_t* hny_command_buffer_array_allocate(
+    const hny_command_pool_t* command_pool,
+    hny_command_buffer_level_t level,
+    uint32_t count
+);
+
+hny_format_t hny_swapchain_format(const hny_swapchain_t* swapchain);
+
+typedef struct hny_sync_object_t hny_sync_object_t;
+hny_sync_object_t* hny_sync_objects_create(const hny_device_t* device);
+void hny_sync_object_destroy(hny_sync_object_t* sync_object);
+void hny_sync_object_draw_frame(
+    const hny_sync_object_t* sync_object,
+    const hny_swapchain_t* swapchain,
+    const hny_command_buffer_array_t* command_buffer_array,
+    uint32_t command_buffer_index,
+    const hny_graphics_pipeline_t* pipeline
+);
+void hny_wait_idle(const hny_device_t* device);
 
 void hny_instance_destroy(hny_instance_t* instance);
 void hny_device_destroy(hny_device_t* device);
 void hny_surface_destroy(hny_surface_t* surface);
 void hny_swapchain_destroy(hny_swapchain_t* swapchain);
 void hny_shader_module_destroy(hny_shader_module_t* shader_module);
+void hny_pipeline_layout_destroy(hny_pipeline_layout_t* pipeline_layout);
 void hny_graphics_pipeline_destroy(hny_graphics_pipeline_t* graphics_pipeline);
+void hny_command_pool_destroy(hny_command_pool_t* command_pool);
+void hny_command_buffer_array_destroy(hny_command_buffer_array_t* command_buffer_array);
 
 bool hny_vk_init(void);
 
