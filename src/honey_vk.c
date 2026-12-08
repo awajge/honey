@@ -17,11 +17,16 @@
 #include <cglm/cglm.h>
 #include <windows.h>
 #include <vulkan/vulkan.h>
+#ifdef HNY_VALIDATION
+    #include <vulkan/vk_enum_string_helper.h>
+#endif
 #include <Volk/volk.h>
 
 #define HNY_VK_API_VER      VK_API_VERSION_1_3
 #define HNY_ENGINE_VER      VK_MAKE_API_VERSION(0, 0, 1, 0)
 #define HNY_ENGINE_NAME     "Honey_VK"
+
+const int max_frames_in_flight = 2;
 
 static const char* const required_extensions[] = {
 #ifdef HNY_VALIDATION
@@ -53,6 +58,12 @@ static const VkDynamicState pipeline_dynamic_states[] = {
 static const u32 pipeline_dynamic_state_count = sizeof pipeline_dynamic_states / sizeof *pipeline_dynamic_states;
 static VkPipelineDynamicStateCreateInfo pipeline_dynamic_state_create_info;
 
+static const VkSurfaceFormatKHR preferred_surface_formats[] = {
+    {VK_FORMAT_R8G8B8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR},
+    {VK_FORMAT_B8G8R8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}
+};
+static const u32 preferred_surface_format_count = sizeof preferred_surface_formats / sizeof *preferred_surface_formats;
+
 #ifdef HNY_VALIDATION
 static const char* const required_layers[] = {
     "VK_LAYER_KHRONOS_validation"
@@ -80,7 +91,11 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(
     void* user_data
 ) {
     (void) user_data;
-    printf("\n[Honey_VK] Severity: %d | Type: %d | Message: %s\n", severity, type, callback_data->pMessage);
+    printf("\n[Honey_VK]\n\tSeverity: %s\n\tType: %s\n\tMessage: %s\n",
+        string_VkDebugUtilsMessageSeverityFlagBitsEXT(severity),
+        string_VkDebugUtilsMessageTypeFlagBitsEXT(type),
+        callback_data->pMessage
+    );
     return VK_FALSE;    // don't abort the operation that triggered the callback
 }
 
@@ -290,14 +305,6 @@ static inline VkFormat hny2vk_color_attachement_format(hny_format_t format) {
         case HNY_FORMAT_R32G32B32A32_SINT:          return VK_FORMAT_R32G32B32A32_SINT;
         case HNY_FORMAT_R32G32B32A32_SFLOAT:        return VK_FORMAT_R32G32B32A32_SFLOAT;
         default:                                    return VK_FORMAT_UNDEFINED;
-    }
-}
-
-static inline VkCommandBufferLevel hny2vk_command_buffer_level(hny_command_buffer_level_t level) {
-    switch (level) {
-        case HNY_COMMAND_BUFFER_LEVEL_PRIMARY:      return VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-        case HNY_COMMAND_BUFFER_LEVEL_SECONDARY:    return VK_COMMAND_BUFFER_LEVEL_SECONDARY;
-        default:                                    return VK_COMMAND_BUFFER_LEVEL_MAX_ENUM;
     }
 }
 
@@ -520,6 +527,7 @@ typedef struct hny_device_feature_cache_t {
 struct hny_device_t {
     const hny_instance_t*       instance;
     hny_device_feature_cache_t  feature_cache;
+
     VkPhysicalDevice            vk_physical_device;
     VkPhysicalDeviceProperties2 vk_physical_device_properties;
     VkDevice                    vk_device;
@@ -822,6 +830,7 @@ void hny_device_destroy(hny_device_t* device) {
 struct hny_surface_t {
     const hny_instance_t*   instance;
     VkSurfaceKHR            vk_surface;
+    HWND                    hwnd;
 };
 
 hny_surface_t* hny_surface_create(const hny_instance_t* instance, void* hwnd) {
@@ -834,13 +843,14 @@ hny_surface_t* hny_surface_create(const hny_instance_t* instance, void* hwnd) {
     hny_surface_t* hny_surface = calloc(1, sizeof *hny_surface);
     if (!hny_surface)
         return NULL;
+    hny_surface->hwnd = (HWND) hwnd;
 
     const VkWin32SurfaceCreateInfoKHR surface_create_info_khr = {
         .sType      = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR,
         .pNext      = NULL,
         .flags      = 0,
-        .hinstance  = (HINSTANCE) GetWindowLongPtrW((HWND) hwnd, GWLP_HINSTANCE),
-        .hwnd       = (HWND) hwnd
+        .hinstance  = (HINSTANCE) GetWindowLongPtrW(hny_surface->hwnd, GWLP_HINSTANCE),
+        .hwnd       = hny_surface->hwnd
     };
 
     result = instance->vk_instance_table.vkCreateWin32SurfaceKHR(
@@ -874,14 +884,21 @@ void hny_surface_destroy(hny_surface_t* surface) {
 }
 
 // ========== hny_swapchain_t (VkSwapchainKHR, VkSurfaceFormat2KHR, VkExtent2D, VkImage*, VkImageView*) ========== //
+typedef struct hny_swapchain_image_t {
+    VkImage         vk_image;
+    VkImageView     vk_image_view;
+    VkImageLayout   vk_image_layout;
+    VkSemaphore     vk_render_finished_semaphore;
+} hny_swapchain_image_t;
+
 struct hny_swapchain_t {
     const hny_device_t*     device;
     const hny_surface_t*    surface;
     VkSwapchainKHR          vk_swapchain;
     VkSurfaceFormatKHR      vk_surface_format;
     VkExtent2D              vk_extent;
-    VkImage*                vk_images;
-    VkImageView*            vk_image_views;
+
+    hny_swapchain_image_t*  swapchain_images;
     u32                     vk_image_count;
 };
 
@@ -902,10 +919,11 @@ hny_swapchain_t* hny_swapchain_create(
     if (!hny_swapchain)
         return NULL;
 
+    hny_swapchain_image_t* hny_swapchain_images = NULL;
+
     VkSurfaceFormatKHR* surface_formats = NULL;
     VkPresentModeKHR* present_modes     = NULL;
     VkImage* swapchain_images           = NULL;
-    VkImageView* swapchain_image_views  = NULL;
     u32 surface_format_count            = 0;
     u32 present_mode_count              = 0;
     u32 swapchain_image_count           = 0;
@@ -941,18 +959,22 @@ hny_swapchain_t* hny_swapchain_create(
     );
     if (result != VK_SUCCESS)
         goto cleanup;
+
     VkSurfaceFormatKHR best_surface_format = {0};
-    for (u32 i = 0; i < surface_format_count; ++i) {
-        if (vk2hny_format(surface_formats[i].format) != HNY_FORMAT_UNEDFINED &&
-            surface_formats[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR
-        ) {
-            best_surface_format = surface_formats[i];
-            goto surface_format_found;
+    for (u32 i = 0; i < preferred_surface_format_count; ++i) {
+        for (u32 j = 0; j < surface_format_count; ++j) {
+            if (
+                surface_formats[j].format == preferred_surface_formats[i].format &&
+                surface_formats[j].colorSpace == preferred_surface_formats[i].colorSpace
+            ) {
+                best_surface_format = surface_formats[i];
+                goto surface_format_found;      
+            }
         }
     }
     goto cleanup;
     surface_format_found:;
-    
+
     // ===== choose present mode type - prefer immediate, mailbox, then FIFO, which is guaranteed
     result = device->instance->vk_instance_table.vkGetPhysicalDeviceSurfacePresentModesKHR(
         device->vk_physical_device,
@@ -1096,18 +1118,33 @@ hny_swapchain_t* hny_swapchain_create(
             .layerCount = 1
         }
     };
+    VkSemaphoreCreateInfo semaphore_create_info = {
+        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+        .pNext = NULL,
+        .flags = 0
+    };
 
-    // calloc so we can check for null handle on failure
-    swapchain_image_views = calloc(swapchain_image_count, sizeof *swapchain_image_views);
-    if (!swapchain_image_views)
+    hny_swapchain_images = calloc(swapchain_image_count, sizeof *hny_swapchain_images);
+    if (!hny_swapchain_images)
         goto cleanup;
     for (u32 i = 0; i < swapchain_image_count; ++i) {
-        swapchain_image_view_create_info.image = swapchain_images[i];
+        hny_swapchain_images[i].vk_image = swapchain_images[i];
+        hny_swapchain_images[i].vk_image_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+        swapchain_image_view_create_info.image = hny_swapchain_images[i].vk_image;
         result = device->vk_device_table.vkCreateImageView(
             device->vk_device,
             &swapchain_image_view_create_info,
             NULL,
-            &swapchain_image_views[i]
+            &hny_swapchain_images[i].vk_image_view
+        );
+        if (result != VK_SUCCESS)
+            goto cleanup;
+
+        result = device->vk_device_table.vkCreateSemaphore(
+            device->vk_device,
+            &semaphore_create_info,
+            NULL,
+            &hny_swapchain_images[i].vk_render_finished_semaphore
         );
         if (result != VK_SUCCESS)
             goto cleanup;
@@ -1117,23 +1154,21 @@ hny_swapchain_t* hny_swapchain_create(
     hny_swapchain->surface = surface;
     hny_swapchain->vk_surface_format = best_surface_format;
     hny_swapchain->vk_extent = extent;
-    hny_swapchain->vk_images = swapchain_images;
-    hny_swapchain->vk_image_views = swapchain_image_views;
+    hny_swapchain->swapchain_images = hny_swapchain_images;
     hny_swapchain->vk_image_count = swapchain_image_count;
 
     fail = false;
     cleanup:
         free(surface_formats);
         free(present_modes);
+        free(swapchain_images);
         if (fail) {
-            if (swapchain_image_views) {
-                for (u32 i = 0; i < swapchain_image_count; ++i) {
-                    device->vk_device_table.vkDestroyImageView(device->vk_device, swapchain_image_views[i], NULL);
-                }
+            if (hny_swapchain_images) {
+                for (u32 i = 0; i < swapchain_image_count; ++i)
+                    device->vk_device_table.vkDestroyImageView(device->vk_device, hny_swapchain_images[i].vk_image_view, NULL);
             }
             device->vk_device_table.vkDestroySwapchainKHR(device->vk_device, hny_swapchain->vk_swapchain, NULL);
-            free(swapchain_images);
-            free(swapchain_image_views);
+            free(hny_swapchain_images);
             free(hny_swapchain);
         }
         return fail ? NULL : hny_swapchain;
@@ -1141,19 +1176,24 @@ hny_swapchain_t* hny_swapchain_create(
 
 void hny_swapchain_destroy(hny_swapchain_t* swapchain) {
     if (swapchain) {
-        for (u32 i = 0; i < swapchain->vk_image_count; ++i)
+        for (u32 i = 0; i < swapchain->vk_image_count; ++i) {
             swapchain->device->vk_device_table.vkDestroyImageView(
                 swapchain->device->vk_device,
-                swapchain->vk_image_views[i],
+                swapchain->swapchain_images[i].vk_image_view,
                 NULL
             );
+            swapchain->device->vk_device_table.vkDestroySemaphore(
+                swapchain->device->vk_device,
+                swapchain->swapchain_images[i].vk_render_finished_semaphore,
+                NULL
+            );
+        }
         swapchain->device->vk_device_table.vkDestroySwapchainKHR(
             swapchain->device->vk_device,
             swapchain->vk_swapchain,
             NULL
         );
-        free(swapchain->vk_images);
-        free(swapchain->vk_image_views);
+        free(swapchain->swapchain_images);
         free(swapchain);
     }
 }
@@ -1224,66 +1264,11 @@ void hny_shader_module_destroy(hny_shader_module_t* shader_module) {
     }
 }
 
-// ========== hny_pipeline_layout_t (VkPipelineLayout) ========== //
-struct hny_pipeline_layout_t {
-    const hny_device_t* device;
-    VkPipelineLayout vk_pipeline_layout;
-};
-
-hny_pipeline_layout_t* hny_pipeline_layout_create(const hny_device_t* device) {
-    if (!device)
-        return NULL;
-
-    bool fail       = true;
-    VkResult result = VK_SUCCESS;
-    
-    hny_pipeline_layout_t* hny_pipeline_layout = calloc(1, sizeof *hny_pipeline_layout);
-    if (!hny_pipeline_layout)
-        goto cleanup;
-
-    VkPipelineLayoutCreateInfo pipeline_layout_create_info = {
-        .sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-        .pNext                  = NULL,
-        .flags                  = 0,
-        .setLayoutCount         = 0,
-        .pSetLayouts            = NULL,
-        .pushConstantRangeCount = 0,
-        .pPushConstantRanges    = NULL
-    };
-    
-    result = device->vk_device_table.vkCreatePipelineLayout(
-        device->vk_device,
-        &pipeline_layout_create_info,
-        NULL,
-        &hny_pipeline_layout->vk_pipeline_layout
-    );
-    if (result != VK_SUCCESS)
-        goto cleanup;
-
-    hny_pipeline_layout->device = device;
-
-    fail = false;
-    cleanup:
-        if (fail)
-            free(hny_pipeline_layout);
-        return fail ? NULL : hny_pipeline_layout;
-}
-
-void hny_pipeline_layout_destroy(hny_pipeline_layout_t* pipeline_layout) {
-    if (pipeline_layout) {
-        pipeline_layout->device->vk_device_table.vkDestroyPipelineLayout(
-            pipeline_layout->device->vk_device,
-            pipeline_layout->vk_pipeline_layout,
-            NULL
-        );
-        free(pipeline_layout);
-    }
-}
-
 // ========== hny_graphics_pipeline_t (VkPipeline) ========== //
 struct hny_graphics_pipeline_t {
     const hny_device_t* device;
-    VkPipeline vk_pipeline;
+    VkPipeline          vk_pipeline;
+    VkPipelineLayout    vk_pipeline_layout;
 };
 
 hny_graphics_pipeline_t* hny_graphics_pipeline_create(
@@ -1294,11 +1279,9 @@ hny_graphics_pipeline_t* hny_graphics_pipeline_create(
     const hny_rasterization_state_t* rasterization_state,
     const hny_pipeline_multisample_state_t* multisample_state,
     const hny_pipeline_rendering_info_t* rendering_info,
-    const hny_pipeline_layout_t* layout
+    const hny_pipeline_layout_info_t* layout_info
 ) {
     // ===== sanitize
-    if (!layout)
-        return NULL;
     if (!shader_stages->stages || !shader_stages->stage_count)
         return NULL;
     if (input_assembly_state->primitive_restart && (
@@ -1308,9 +1291,13 @@ hny_graphics_pipeline_t* hny_graphics_pipeline_create(
         return NULL;
     if (!viewport_state->viewport_count || !viewport_state->scissor_count)
         return NULL;
+    for (u32 i = 0; i < shader_stages->stage_count-1; ++i)
+        if (shader_stages->stages[i].shader_module->device != shader_stages->stages[i+1].shader_module->device)
+            return NULL;
 
-    const hny_device_t* device      = layout->device;
+    const hny_device_t* device      = shader_stages->stages[0].shader_module->device;
     VkPhysicalDeviceLimits limits   = device->vk_physical_device_properties.properties.limits;
+    VkResult result                 = VK_SUCCESS;
     bool fail                       = true;
 
     hny_graphics_pipeline_t* hny_graphics_pipeline = calloc(1, sizeof *hny_graphics_pipeline);
@@ -1352,7 +1339,6 @@ hny_graphics_pipeline_t* hny_graphics_pipeline_create(
     VkPipelineShaderStageCreateInfo* shader_stage_create_infos      = NULL;
     VkVertexInputBindingDescription* input_binding_descriptions     = NULL;
     VkVertexInputAttributeDescription* input_attribute_descriptions = NULL;
-    VkFormat* vk_color_attachement_formats                          = NULL;
 
     shader_stage_create_infos = malloc(shader_stages->stage_count * sizeof *shader_stage_create_infos);
     if (!shader_stage_create_infos)
@@ -1365,11 +1351,6 @@ hny_graphics_pipeline_t* hny_graphics_pipeline_create(
     if (vertex_input_state->attribute_count) {
         input_attribute_descriptions = malloc(vertex_input_state->attribute_count * sizeof *input_attribute_descriptions);
         if (!input_attribute_descriptions)
-            goto cleanup;
-    }
-    if (rendering_info->format_count) {
-        vk_color_attachement_formats = malloc(rendering_info->format_count * sizeof *vk_color_attachement_formats);
-        if (!vk_color_attachement_formats)
             goto cleanup;
     }
 
@@ -1488,19 +1469,36 @@ hny_graphics_pipeline_t* hny_graphics_pipeline_create(
     };
 
     // ===== rendering info
-    for (u32 i = 0; i < rendering_info->format_count; ++i) {
-        vk_color_attachement_formats[i] = hny2vk_color_attachement_format(rendering_info->formats[i]);
-    }
-
     VkPipelineRenderingCreateInfo pipeline_rendering_create_info = {
         .sType                      = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
         .pNext                      = NULL,
         .viewMask                   = rendering_info->view_mask,
-        .colorAttachmentCount       = rendering_info->format_count,
-        .pColorAttachmentFormats    = vk_color_attachement_formats,
+        .colorAttachmentCount       = 1,
+        .pColorAttachmentFormats    = (VkFormat[]) {hny2vk_color_attachement_format(rendering_info->format)},
         .depthAttachmentFormat      = VK_FORMAT_UNDEFINED,
         .stencilAttachmentFormat    = VK_FORMAT_UNDEFINED
     };
+
+    // ===== pipeline layout
+    (void) layout_info;
+    VkPipelineLayoutCreateInfo pipeline_layout_create_info = {
+        .sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        .pNext                  = NULL,
+        .flags                  = 0,
+        .setLayoutCount         = 0,
+        .pSetLayouts            = NULL,
+        .pushConstantRangeCount = 0,
+        .pPushConstantRanges    = NULL
+    };
+    
+    result = device->vk_device_table.vkCreatePipelineLayout(
+        device->vk_device,
+        &pipeline_layout_create_info,
+        NULL,
+        &hny_graphics_pipeline->vk_pipeline_layout
+    );
+    if (result != VK_SUCCESS)
+        goto cleanup;
 
     // ===== graphics pipeline
     VkGraphicsPipelineCreateInfo graphics_pipeline_create_info = {
@@ -1518,13 +1516,13 @@ hny_graphics_pipeline_t* hny_graphics_pipeline_create(
         .pDepthStencilState     = NULL,
         .pColorBlendState       = &pipeline_color_blend_state_create_info,
         .pDynamicState          = &pipeline_dynamic_state_create_info,
-        .layout                 = layout->vk_pipeline_layout,
+        .layout                 = hny_graphics_pipeline->vk_pipeline_layout,
         .renderPass             = VK_NULL_HANDLE,
         .subpass                = 0,
         .basePipelineHandle     = VK_NULL_HANDLE,
         .basePipelineIndex      = 0
     };
-    VkResult result = device->vk_device_table.vkCreateGraphicsPipelines(
+    result = device->vk_device_table.vkCreateGraphicsPipelines(
         device->vk_device,
         VK_NULL_HANDLE,
         1,
@@ -1535,21 +1533,32 @@ hny_graphics_pipeline_t* hny_graphics_pipeline_create(
     if (result != VK_SUCCESS)
         goto cleanup;
 
-    hny_graphics_pipeline->device = layout->device;
+    hny_graphics_pipeline->device = device;
 
     fail = false;
     cleanup:
         free(shader_stage_create_infos);
         free(input_binding_descriptions);
         free(input_attribute_descriptions);
-        free(vk_color_attachement_formats);
-        if (fail)
+        if (fail) {
+            if (hny_graphics_pipeline->vk_pipeline_layout)
+                device->vk_device_table.vkDestroyPipelineLayout(
+                    device->vk_device,
+                    hny_graphics_pipeline->vk_pipeline_layout,
+                    NULL
+                );
             free(hny_graphics_pipeline);
+        }
         return fail ? NULL : hny_graphics_pipeline;
 }
 
 void hny_graphics_pipeline_destroy(hny_graphics_pipeline_t* graphics_pipeline) {
     if (graphics_pipeline) {
+        graphics_pipeline->device->vk_device_table.vkDestroyPipelineLayout(
+            graphics_pipeline->device->vk_device,
+            graphics_pipeline->vk_pipeline_layout,
+            NULL
+        );
         graphics_pipeline->device->vk_device_table.vkDestroyPipeline(
             graphics_pipeline->device->vk_device,
             graphics_pipeline->vk_pipeline,
@@ -1559,144 +1568,42 @@ void hny_graphics_pipeline_destroy(hny_graphics_pipeline_t* graphics_pipeline) {
     }
 }
 
-// ========== hny_command_pool_t, (VkCommandPool) ========== //
-struct hny_command_pool_t {
-    const hny_device_t* device;
-    VkCommandPool       vk_command_pool;
+// ========== hny_render_context_t (VkCommandBuffer, VkSemaphore, VkFence, VkCommandPool) ========== //
+typedef struct hny_frame_data_t {
+    VkCommandBuffer vk_command_buffer;
+    VkSemaphore     vk_present_complete_semaphore;
+    VkFence         vk_in_flight_fence;
+} hny_frame_data_t;
+
+struct hny_render_context_t {
+    const hny_swapchain_t*          swapchain;
+    hny_frame_data_t*               frame_data;
+    u32                             frames_in_flight;
+    u32                             current_frame_index;
+    u32                             current_image_index;    // most recent acquired image
+    VkCommandPool                   vk_command_pool;
 };
 
-hny_command_pool_t* hny_command_pool_create(const hny_device_t* device) {
-    if (!device)
-        return NULL;
-
-    bool fail       = true;
-    VkResult result = VK_SUCCESS;
-        
-    hny_command_pool_t* hny_command_pool = calloc(1, sizeof *hny_command_pool);
-    if (!hny_command_pool)
-        return NULL;
-
-    VkCommandPoolCreateInfo command_pool_create_info = {
-        .sType              = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
-        .pNext              = NULL,
-        .flags              = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
-        .queueFamilyIndex   = device->queue_family_index
-    };
-
-    result = device->vk_device_table.vkCreateCommandPool(
-        device->vk_device,
-        &command_pool_create_info,
-        NULL,
-        &hny_command_pool->vk_command_pool
-    );
-    if (result != VK_SUCCESS)
-        goto cleanup;
-
-    hny_command_pool->device = device;
-
-    fail = false;
-    cleanup:
-        if (fail)
-            free(hny_command_pool);
-        return fail ? NULL : hny_command_pool;
-} 
-
-void hny_command_pool_destroy(hny_command_pool_t* command_pool) {
-    if (command_pool) {
-        command_pool->device->vk_device_table.vkDestroyCommandPool(
-            command_pool->device->vk_device,
-            command_pool->vk_command_pool,
-            NULL
-        );
-        free(command_pool);
-    }
-} 
-
-// ========== hny_command_buffer_array_t (VkCommandBuffer*) ========== //
-struct hny_command_buffer_array_t {
-    const hny_command_pool_t*   command_pool;
-    VkCommandBuffer*            vk_command_buffers;
-    u32                         vk_command_buffer_count;
-};
-
-hny_command_buffer_array_t* hny_command_buffer_array_allocate(
-    const hny_command_pool_t* command_pool,
-    hny_command_buffer_level_t level,
-    uint32_t count
-) {
-    if (!command_pool)
-        return NULL;
-
-    bool fail       = true;
-    VkResult result = VK_SUCCESS;
-
-    hny_command_buffer_array_t* hny_command_buffer_array = calloc(1, sizeof *hny_command_buffer_array);
-    if (!hny_command_buffer_array)
-        return NULL;
-
-    hny_command_buffer_array->vk_command_buffers = malloc(count * sizeof *hny_command_buffer_array->vk_command_buffers);
-    if (!hny_command_buffer_array->vk_command_buffers)
-        goto cleanup;
-
-    VkCommandBufferAllocateInfo command_buffer_allocate_info = {
-        .sType              = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-        .pNext              = NULL,
-        .commandPool        = command_pool->vk_command_pool,
-        .level              = hny2vk_command_buffer_level(level),
-        .commandBufferCount = count
-    };
-
-    result = command_pool->device->vk_device_table.vkAllocateCommandBuffers(
-        command_pool->device->vk_device,
-        &command_buffer_allocate_info,
-        hny_command_buffer_array->vk_command_buffers
-    );
-    if (result != VK_SUCCESS)
-        goto cleanup;
-
-    hny_command_buffer_array->command_pool = command_pool;
-    hny_command_buffer_array->vk_command_buffer_count = count;
-
-    fail = false;
-    cleanup:
-        if (fail) {
-            free(hny_command_buffer_array->vk_command_buffers);
-            free(hny_command_buffer_array);
-        }
-        return fail ? NULL : hny_command_buffer_array;
-}
-
-void hny_command_buffer_array_destroy(hny_command_buffer_array_t* command_buffer_array) {
-    if (command_buffer_array) {
-        free(command_buffer_array->vk_command_buffers);
-        free(command_buffer_array);
-    }
-}
-
-// queue family index hardcoded into device
-void hny_transition_image_layout(
-    const hny_command_buffer_array_t* command_buffer_array,
-    uint32_t index,
-    VkPipelineStageFlags src_stage_mask,
-    VkAccessFlags src_access_mask,
-    VkPipelineStageFlags dst_stage_mask,
-    VkAccessFlags dst_access_mask,
-    VkImageLayout old_layout,
-    VkImageLayout new_layout,
-    VkImage image
+void transition_image_layout(
+    const hny_render_context_t* render_context,
+    VkImageLayout layout,
+    VkPipelineStageFlags2 src_stage,
+    VkAccessFlags2 src_access,
+    VkPipelineStageFlags2 dst_stage,
+    VkAccessFlags2 dst_access
 ) {
     VkImageMemoryBarrier2 image_memory_barrier = {
         .sType                  = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
         .pNext                  = NULL,
-        .srcStageMask           = src_stage_mask,
-        .srcAccessMask          = src_access_mask,
-        .dstStageMask           = dst_stage_mask,
-        .dstAccessMask          = dst_access_mask,
-        .oldLayout              = old_layout,
-        .newLayout              = new_layout,
+        .srcStageMask           = src_stage,
+        .srcAccessMask          = src_access,
+        .dstStageMask           = dst_stage,
+        .dstAccessMask          = dst_access,
+        .oldLayout              = render_context->swapchain->swapchain_images[render_context->current_image_index].vk_image_layout,
+        .newLayout              = layout,
         .srcQueueFamilyIndex    = VK_QUEUE_FAMILY_IGNORED,
         .dstQueueFamilyIndex    = VK_QUEUE_FAMILY_IGNORED,
-        .image                  = image,
+        .image                  = render_context->swapchain->swapchain_images[render_context->current_image_index].vk_image,
         .subresourceRange       = {
             .aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT,
             .baseMipLevel   = 0,
@@ -1707,298 +1614,392 @@ void hny_transition_image_layout(
     };
     VkDependencyInfo dependency_info = {
         .sType                      = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-        .pNext                      = NULL,  
-        .dependencyFlags            = 0,
-        .memoryBarrierCount         = 0,
-        .pMemoryBarriers            = NULL,
-        .bufferMemoryBarrierCount   = 0,
-        .pBufferMemoryBarriers      = NULL,
+        .pNext                      = NULL,
         .imageMemoryBarrierCount    = 1,
         .pImageMemoryBarriers       = &image_memory_barrier
     };
 
-    command_buffer_array->command_pool->device->vk_device_table.vkCmdPipelineBarrier2(
-        command_buffer_array->vk_command_buffers[index],
+    render_context->swapchain->device->vk_device_table.vkCmdPipelineBarrier2(
+        render_context->frame_data[render_context->current_frame_index].vk_command_buffer,
         &dependency_info
+    );
+
+    render_context->swapchain->swapchain_images[render_context->current_image_index].vk_image_layout = layout;
+}
+
+hny_render_context_t* hny_render_context_create(const hny_swapchain_t* swapchain, uint32_t frames_in_flight) {
+    if (!swapchain || !frames_in_flight)
+        return NULL;
+
+    VkResult result = VK_SUCCESS;
+    bool fail       = true;
+
+    hny_render_context_t* hny_render_context = calloc(1, sizeof *hny_render_context);
+    if (!hny_render_context)
+        return NULL;
+    hny_render_context->swapchain = swapchain;
+    hny_render_context->frames_in_flight = frames_in_flight;
+
+    VkCommandPoolCreateInfo command_pool_create_info = {
+        .sType              = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+        .pNext              = NULL,
+        .flags              = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
+        .queueFamilyIndex   = swapchain->device->queue_family_index
+    };
+    result = swapchain->device->vk_device_table.vkCreateCommandPool(
+        swapchain->device->vk_device,
+        &command_pool_create_info,
+        NULL,
+        &hny_render_context->vk_command_pool
+    );
+    if (result != VK_SUCCESS)
+        goto cleanup;
+
+    hny_render_context->frame_data = calloc(hny_render_context->frames_in_flight, sizeof *hny_render_context->frame_data);
+    if (!hny_render_context->frame_data)
+        goto cleanup;
+    VkCommandBufferAllocateInfo command_buffer_allocate_info = {
+        .sType              = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+        .pNext              = NULL,
+        .commandPool        = hny_render_context->vk_command_pool,
+        .level              = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+        .commandBufferCount = 1
+    };
+    VkSemaphoreCreateInfo semaphore_create_info = {
+        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+        .pNext = NULL,
+        .flags = 0
+    };
+    VkFenceCreateInfo fence_create_info = {
+        .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+        .pNext = NULL,
+        .flags = VK_FENCE_CREATE_SIGNALED_BIT
+    };
+    for (u32 i = 0; i < hny_render_context->frames_in_flight; ++i) {
+        result = hny_render_context->swapchain->device->vk_device_table.vkAllocateCommandBuffers(
+            hny_render_context->swapchain->device->vk_device,
+            &command_buffer_allocate_info,
+            &hny_render_context->frame_data[i].vk_command_buffer
+        );
+        if (result != VK_SUCCESS)
+            goto cleanup;
+        result = hny_render_context->swapchain->device->vk_device_table.vkCreateSemaphore(
+            hny_render_context->swapchain->device->vk_device,
+            &semaphore_create_info,
+            NULL,
+            &hny_render_context->frame_data[i].vk_present_complete_semaphore
+        );
+        if (result != VK_SUCCESS)
+            goto cleanup;
+        result = hny_render_context->swapchain->device->vk_device_table.vkCreateFence(
+            hny_render_context->swapchain->device->vk_device,
+            &fence_create_info,
+            NULL,
+            &hny_render_context->frame_data[i].vk_in_flight_fence
+        );
+        if (result != VK_SUCCESS)
+            goto cleanup;
+    }
+
+    hny_render_context->current_frame_index = 0;
+
+    fail = false;
+    cleanup:
+        if (fail) {
+            if (hny_render_context->vk_command_pool)
+                hny_render_context->swapchain->device->vk_device_table.vkDestroyCommandPool(
+                    hny_render_context->swapchain->device->vk_device,
+                    hny_render_context->vk_command_pool,
+                    NULL
+                );
+            for (u32 i = 0; i < hny_render_context->frames_in_flight; ++i) {
+                hny_render_context->swapchain->device->vk_device_table.vkDestroySemaphore(
+                    hny_render_context->swapchain->device->vk_device,
+                    hny_render_context->frame_data[i].vk_present_complete_semaphore,
+                    NULL
+                );
+                hny_render_context->swapchain->device->vk_device_table.vkDestroyFence(
+                    hny_render_context->swapchain->device->vk_device,
+                    hny_render_context->frame_data[i].vk_in_flight_fence,
+                    NULL
+                );
+            }
+            free(hny_render_context->frame_data);
+            free(hny_render_context);
+        }
+        return fail ? NULL : hny_render_context;
+}
+
+void hny_render_context_destroy(hny_render_context_t* render_context) {
+    if (render_context) {
+        render_context->swapchain->device->vk_device_table.vkDestroyCommandPool(
+            render_context->swapchain->device->vk_device,
+            render_context->vk_command_pool,
+            NULL
+        );
+        for (u32 i = 0; i < render_context->frames_in_flight; ++i) {
+            render_context->swapchain->device->vk_device_table.vkDestroySemaphore(
+                render_context->swapchain->device->vk_device,
+                render_context->frame_data[i].vk_present_complete_semaphore,
+                NULL
+            );
+            render_context->swapchain->device->vk_device_table.vkDestroyFence(
+                render_context->swapchain->device->vk_device,
+                render_context->frame_data[i].vk_in_flight_fence,
+                NULL
+            );
+        }
+        free(render_context->frame_data);
+        free(render_context);
+    }
+}
+
+void hny_render_context_begin_rendering(const hny_render_context_t* render_context) {
+    transition_image_layout(
+        render_context,
+        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_ACCESS_NONE,
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
+    );
+
+    const VkRenderingAttachmentInfo rendering_attachement_info = {
+        .sType              = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        .pNext              = NULL,
+        .imageView          = render_context->swapchain->swapchain_images[render_context->current_image_index].vk_image_view,
+        .imageLayout        = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        .resolveMode        = VK_RESOLVE_MODE_NONE,
+        .resolveImageView   = VK_NULL_HANDLE,
+        .resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        .loadOp             = VK_ATTACHMENT_LOAD_OP_CLEAR,
+        .storeOp            = VK_ATTACHMENT_STORE_OP_STORE,
+        .clearValue         = {
+            .color = {
+                .float32 = {0.0f, 0.0f, 0.0f, 1.0f}
+            }
+        }
+    };
+    const VkRenderingInfo rendering_info = {
+        .sType                  = VK_STRUCTURE_TYPE_RENDERING_INFO,
+        .pNext                  = NULL,
+        .flags                  = 0,
+        .renderArea             = {
+            .offset = {.x = 0, .y = 0},
+            .extent = render_context->swapchain->vk_extent
+        },
+        .layerCount             = 1,
+        .viewMask               = 0,
+        .colorAttachmentCount   = 1,
+        .pColorAttachments      = &rendering_attachement_info,
+        .pDepthAttachment       = NULL,
+        .pStencilAttachment     = NULL
+    };
+
+    render_context->swapchain->device->vk_device_table.vkCmdBeginRendering(
+        render_context->frame_data[render_context->current_frame_index].vk_command_buffer,
+        &rendering_info
     );
 }
 
-void hny_command_buffer_record(
-    const hny_command_buffer_array_t* command_buffer_array,
-    uint32_t command_buffer_index,
-    const hny_swapchain_t* swapchain,
-    uint32_t swapchain_image_index,
-    const hny_graphics_pipeline_t* pipeline
+void hny_render_context_end_rendering(const hny_render_context_t* render_context) {
+    render_context->swapchain->device->vk_device_table.vkCmdEndRendering(
+        render_context->frame_data[render_context->current_frame_index].vk_command_buffer
+    );
+
+    transition_image_layout(
+        render_context,
+        VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+        VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+        VK_ACCESS_NONE
+    );
+}
+
+void hny_render_context_bind_graphics_pipeline(const hny_render_context_t* render_context, const hny_graphics_pipeline_t* pipeline) {
+    render_context->swapchain->device->vk_device_table.vkCmdBindPipeline(
+        render_context->frame_data[render_context->current_frame_index].vk_command_buffer,
+        VK_PIPELINE_BIND_POINT_GRAPHICS,
+        pipeline->vk_pipeline
+    );
+}
+
+void hny_render_context_set_viewport(const hny_render_context_t* render_context, uint32_t viewport_index) {
+    render_context->swapchain->device->vk_device_table.vkCmdSetViewport(
+        render_context->frame_data[render_context->current_frame_index].vk_command_buffer,
+        viewport_index,
+        1,
+        &(const VkViewport) {
+            .x          = 0.0f,
+            .y          = 0.0f,
+            .width      = (float) render_context->swapchain->vk_extent.width,
+            .height     = (float) render_context->swapchain->vk_extent.height,
+            .minDepth   = 0.0f,
+            .maxDepth   = 1.0f
+        }
+    );
+}
+
+void hny_render_context_set_scissor(const hny_render_context_t* render_context, uint32_t scissor_index) {
+    render_context->swapchain->device->vk_device_table.vkCmdSetScissor(
+        render_context->frame_data[render_context->current_frame_index].vk_command_buffer,
+        scissor_index,
+        1,
+        &(const VkRect2D) {
+            .offset = {.x = 0, .y = 0},
+            .extent = render_context->swapchain->vk_extent
+        }
+    );
+}
+
+void hny_render_context_draw(
+    const hny_render_context_t* render_context,
+    uint32_t vertex_count,
+    uint32_t instance_count,
+    uint32_t first_vertex,
+    uint32_t first_instance
 ) {
-    VkCommandBufferBeginInfo command_buffer_begin_info = {
+    render_context->swapchain->device->vk_device_table.vkCmdDraw(
+        render_context->frame_data[render_context->current_frame_index].vk_command_buffer,
+        vertex_count,
+        instance_count,
+        first_vertex,
+        first_instance
+    );
+}
+
+bool hny_render_context_begin_frame(hny_render_context_t* render_context) {
+    // check that rect is valid
+    RECT rect;
+    GetClientRect(render_context->swapchain->surface->hwnd, &rect);
+    if (rect.right <= 0 || rect.bottom <= 0)
+        return false;
+
+    // TODO: recreate swapchain if extent & rect differ
+
+    // currently static since we dont use secondary buffers or any flags
+    static const VkCommandBufferBeginInfo command_buffer_begin_info = {
         .sType              = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
         .pNext              = NULL,
         .flags              = 0,
         .pInheritanceInfo   = NULL // relevant for secondary command buffers
     };
 
-    command_buffer_array->command_pool->device->vk_device_table.vkBeginCommandBuffer(
-        command_buffer_array->vk_command_buffers[command_buffer_index],
-        &command_buffer_begin_info
-    );
+    if (!render_context)
+        return false;
 
-    hny_transition_image_layout(
-        command_buffer_array,
-        command_buffer_index,
-        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-        VK_ACCESS_NONE,
-        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-        VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-        VK_IMAGE_LAYOUT_UNDEFINED,
-        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-        swapchain->vk_images[swapchain_image_index]
-    );
-
-    // !!! incomplete !!!
-    const VkRenderingAttachmentInfo rendering_attachement_info = {
-        .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-        .pNext = NULL,
-        .imageView = swapchain->vk_image_views[swapchain_image_index],
-        .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-        .resolveMode = 0,
-        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
-        .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-        .clearValue = { .color = { .float32 = {0.0f, 0.0f, 0.0f, 1.0f}}}
-    };
-    const VkRenderingInfo rendering_info = {
-       .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
-       .pNext = NULL,
-       .flags = 0,
-       .renderArea = {.offset = {.x = 0, .y = 0}, .extent = swapchain->vk_extent},
-       .layerCount = 1,
-       .viewMask = 0,
-       .colorAttachmentCount = 1,
-       .pColorAttachments = &rendering_attachement_info,
-       .pDepthAttachment = NULL,
-       .pStencilAttachment = NULL
-    };
-
-    command_buffer_array->command_pool->device->vk_device_table.vkCmdBeginRendering(
-        command_buffer_array->vk_command_buffers[command_buffer_index],
-        &rendering_info
-    );
-
-    command_buffer_array->command_pool->device->vk_device_table.vkCmdBindPipeline(
-        command_buffer_array->vk_command_buffers[command_buffer_index],
-        VK_PIPELINE_BIND_POINT_GRAPHICS,
-        pipeline->vk_pipeline
-    );
-
-    command_buffer_array->command_pool->device->vk_device_table.vkCmdSetViewport(
-        command_buffer_array->vk_command_buffers[command_buffer_index],
-        0,
-        1,
-        &(const VkViewport) {
-            .x = 0.0f, .y = 0.0f,
-            .width = (float) swapchain->vk_extent.width,
-            .height = (float) swapchain->vk_extent.height,
-            .minDepth = 0.0f,
-            .maxDepth = 1.0f
-        }
-    );
-
-    command_buffer_array->command_pool->device->vk_device_table.vkCmdSetScissor(
-        command_buffer_array->vk_command_buffers[command_buffer_index],
-        0,
-        1,
-        &(const VkRect2D) {.offset = {.x = 0, .y = 0}, .extent = swapchain->vk_extent}
-    );
-
-    command_buffer_array->command_pool->device->vk_device_table.vkCmdDraw(
-        command_buffer_array->vk_command_buffers[command_buffer_index],
-        3, 1, 0, 0
-    );
-
-    command_buffer_array->command_pool->device->vk_device_table.vkCmdEndRendering(
-        command_buffer_array->vk_command_buffers[command_buffer_index]
-    );
-
-    hny_transition_image_layout(
-        command_buffer_array,
-        command_buffer_index,
-        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-        VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-        VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
-        VK_ACCESS_NONE,
-        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-        VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-        swapchain->vk_images[swapchain_image_index]
-    );
-
-    command_buffer_array->command_pool->device->vk_device_table.vkEndCommandBuffer(
-        command_buffer_array->vk_command_buffers[command_buffer_index]
-    );
-}
-
-// ===== dirty sync object
-struct hny_sync_object_t {
-    const hny_device_t* device;
-    VkSemaphore present, render;
-    VkFence draw;
-};
-
-hny_sync_object_t* hny_sync_objects_create(const hny_device_t* device) {
-    if (!device)
-        return NULL;
-
-    bool fail       = true;
     VkResult result = VK_SUCCESS;
 
-    hny_sync_object_t* hny_sync_object = calloc(1, sizeof *hny_sync_object);
-    if (!hny_sync_object)
-        return NULL;
-
-    VkSemaphoreCreateInfo semaphore_create_info = {
-        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
-        .pNext = NULL,
-        .flags = 0
-    };
-    result = device->vk_device_table.vkCreateSemaphore(
-        device->vk_device,
-        &semaphore_create_info,
-        NULL,
-        &hny_sync_object->present
-    );
-    if (result != VK_SUCCESS)
-        goto cleanup;
-    result = device->vk_device_table.vkCreateSemaphore(
-        device->vk_device,
-        &semaphore_create_info,
-        NULL,
-        &hny_sync_object->render
-    );
-    if (result != VK_SUCCESS)
-        goto cleanup;
-
-    VkFenceCreateInfo fence_create_info = {
-        .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
-        .pNext = NULL,
-        .flags = VK_FENCE_CREATE_SIGNALED_BIT
-    };
-    result = device->vk_device_table.vkCreateFence(
-        device->vk_device,
-        &fence_create_info,
-        NULL,
-        &hny_sync_object->draw
-    );
-    if (result != VK_SUCCESS)
-        goto cleanup;
-
-    hny_sync_object->device = device;
-
-    fail = false;
-    cleanup:
-        if (fail)
-            free(hny_sync_object);
-        return fail ? NULL : hny_sync_object;
-}
-
-void hny_sync_object_destroy(hny_sync_object_t* sync_object) {
-    if (sync_object) {
-        sync_object->device->vk_device_table.vkDestroySemaphore(
-            sync_object->device->vk_device,
-            sync_object->present,
-            NULL
-        );
-        sync_object->device->vk_device_table.vkDestroySemaphore(
-            sync_object->device->vk_device,
-            sync_object->render,
-            NULL
-        );
-        sync_object->device->vk_device_table.vkDestroyFence(
-            sync_object->device->vk_device,
-            sync_object->draw,
-            NULL
-        );
-        free(sync_object);
-    }
-}
-
-void hny_sync_object_draw_frame(
-    const hny_sync_object_t* sync_object,
-    const hny_swapchain_t* swapchain,
-    const hny_command_buffer_array_t* command_buffer_array,
-    uint32_t command_buffer_index,
-    const hny_graphics_pipeline_t* pipeline
-) {
-    if (!sync_object)
-        return;
-
-    sync_object->device->vk_device_table.vkWaitForFences(
-        sync_object->device->vk_device,
+    // wait for prev. frame fence
+    result = render_context->swapchain->device->vk_device_table.vkWaitForFences(
+        render_context->swapchain->device->vk_device,
         1,
-        &sync_object->draw,
+        &render_context->frame_data[render_context->current_frame_index].vk_in_flight_fence,
         VK_TRUE,
         UINT64_MAX
     );
-    sync_object->device->vk_device_table.vkResetFences(
-        sync_object->device->vk_device,
-        1,
-        &sync_object->draw
-    );
-
-    u32 swapchain_index;
-    sync_object->device->vk_device_table.vkAcquireNextImageKHR(
-        sync_object->device->vk_device,
-        swapchain->vk_swapchain,
+    if (result != VK_SUCCESS)
+        return false;
+    
+    // acquire image & store in render context
+    result = render_context->swapchain->device->vk_device_table.vkAcquireNextImageKHR(
+        render_context->swapchain->device->vk_device,
+        render_context->swapchain->vk_swapchain,
         UINT64_MAX,
-        sync_object->present,
+        render_context->frame_data[render_context->current_frame_index].vk_present_complete_semaphore,
         NULL,
-        &swapchain_index
+        &render_context->current_image_index
     );
+    if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR)
+        return false;
 
-    hny_command_buffer_record(
-        command_buffer_array,
-        command_buffer_index,
-        swapchain,
-        swapchain_index,
-        pipeline
+    // reset & begin command buffer recording
+    result = render_context->swapchain->device->vk_device_table.vkResetCommandBuffer(
+        render_context->frame_data[render_context->current_frame_index].vk_command_buffer,
+        0
     );
+    if (result != VK_SUCCESS)
+        return false;
 
-    command_buffer_array->command_pool->device->vk_device_table.vkQueueWaitIdle(
-        command_buffer_array->command_pool->device->vk_queue
+    result = render_context->swapchain->device->vk_device_table.vkBeginCommandBuffer(
+        render_context->frame_data[render_context->current_frame_index].vk_command_buffer,
+        &command_buffer_begin_info
     );
+    if (result != VK_SUCCESS)
+        return false;
 
-    VkPipelineStageFlagBits wait_dst_stage_mask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    return true;
+}
+
+bool hny_render_context_end_frame(hny_render_context_t* render_context) {
+    // static for whatever reason, i dont know. maybe change this when we add depth/stencil
+    static const VkPipelineStageFlagBits wait_dst_stage_mask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+
+    if (!render_context)
+        return NULL;
+
+    VkResult result = VK_SUCCESS;
+
+    // end recording
+    result = render_context->swapchain->device->vk_device_table.vkEndCommandBuffer(
+        render_context->frame_data[render_context->current_frame_index].vk_command_buffer
+    );
+    if (result != VK_SUCCESS)
+        return false;
+
+    result = render_context->swapchain->device->vk_device_table.vkResetFences(
+        render_context->swapchain->device->vk_device,
+        1,
+        &render_context->frame_data[render_context->current_frame_index].vk_in_flight_fence
+    );
+    if (result != VK_SUCCESS)
+        return false;
+
+    // submit & present
     const VkSubmitInfo submit_info = {
         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
         .pNext = NULL,
         .waitSemaphoreCount = 1,
-        .pWaitSemaphores = &sync_object->present,
+        .pWaitSemaphores = &render_context->frame_data[render_context->current_frame_index].vk_present_complete_semaphore,
         .pWaitDstStageMask = &wait_dst_stage_mask,
         .commandBufferCount = 1,
-        .pCommandBuffers = &command_buffer_array->vk_command_buffers[command_buffer_index],
+        .pCommandBuffers = &render_context->frame_data[render_context->current_frame_index].vk_command_buffer,
         .signalSemaphoreCount = 1,
-        .pSignalSemaphores = &sync_object->render
+        .pSignalSemaphores =
+            &render_context->swapchain->swapchain_images[render_context->current_image_index].vk_render_finished_semaphore
     };
-    command_buffer_array->command_pool->device->vk_device_table.vkQueueSubmit(
-        command_buffer_array->command_pool->device->vk_queue,
+    result = render_context->swapchain->device->vk_device_table.vkQueueSubmit(
+        render_context->swapchain->device->vk_queue,
         1,
         &submit_info,
-        sync_object->draw
+        render_context->frame_data[render_context->current_frame_index].vk_in_flight_fence
     );
+    if (result != VK_SUCCESS)
+        return false;
 
     const VkPresentInfoKHR present_info = {
         .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
         .waitSemaphoreCount = 1,
-        .pWaitSemaphores = &sync_object->render,
+        .pWaitSemaphores =
+            &render_context->swapchain->swapchain_images[render_context->current_image_index].vk_render_finished_semaphore,
         .swapchainCount = 1,
-        .pSwapchains = &swapchain->vk_swapchain,
-        .pImageIndices = &swapchain_index
+        .pSwapchains = &render_context->swapchain->vk_swapchain,
+        .pImageIndices = &render_context->current_image_index
     };
-
-    command_buffer_array->command_pool->device->vk_device_table.vkQueuePresentKHR(
-        command_buffer_array->command_pool->device->vk_queue,
+    result = render_context->swapchain->device->vk_device_table.vkQueuePresentKHR(
+        render_context->swapchain->device->vk_queue,
         &present_info
     );
+    if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR)
+        return false;
+
+    render_context->current_frame_index = (render_context->current_frame_index+1) % render_context->frames_in_flight;
+
+    return true;
 }
 
-void hny_wait_idle(const hny_device_t* device) {
+void hny_device_wait_idle(const hny_device_t* device) {
     device->vk_device_table.vkQueueWaitIdle(device->vk_queue);
 }
 

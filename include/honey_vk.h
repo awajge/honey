@@ -113,11 +113,6 @@ typedef enum hny_shader_stage_t {
     HNY_SHADER_STAGE_FRAGMENT
 } hny_shader_stage_t;
 
-typedef enum hny_command_buffer_level_t {
-    HNY_COMMAND_BUFFER_LEVEL_PRIMARY,
-    HNY_COMMAND_BUFFER_LEVEL_SECONDARY
-} hny_command_buffer_level_t;
-
 // preference->discrete->integrated->virtual->cpu
 typedef enum hny_processor_type_t {
     HNY_PROCESSOR_TYPE_OTHER            = 0,
@@ -140,10 +135,8 @@ typedef struct hny_device_t hny_device_t;
 typedef struct hny_surface_t hny_surface_t;
 typedef struct hny_swapchain_t hny_swapchain_t;
 typedef struct hny_shader_module_t hny_shader_module_t;
-typedef struct hny_pipeline_layout_t hny_pipeline_layout_t;
 typedef struct hny_graphics_pipeline_t hny_graphics_pipeline_t;
-typedef struct hny_command_pool_t hny_command_pool_t;
-typedef struct hny_command_buffer_array_t hny_command_buffer_array_t;
+typedef struct hny_render_context_t hny_render_context_t;
 
 typedef struct hny_vertex_binding_t {
     uint32_t                binding;
@@ -209,10 +202,13 @@ typedef struct hny_pipeline_multisample_state_t {
 } hny_pipeline_multisample_state_t;
 
 typedef struct hny_pipeline_rendering_info_t {
-    uint32_t            view_mask;
-    const hny_format_t* formats;
-    uint32_t            format_count;
+    uint32_t        view_mask;
+    hny_format_t    format;
 } hny_pipeline_rendering_info_t;
+
+typedef struct hny_pipeline_layout_info_t {
+    int unused;
+} hny_pipeline_layout_info_t;
 
 hny_instance_t* hny_instance_create(const char* name, uint32_t variant, uint32_t major, uint32_t minor, uint32_t patch);
 hny_device_t* hny_device_create(const hny_instance_t* instance, hny_processor_type_t pref);
@@ -225,7 +221,6 @@ hny_swapchain_t* hny_swapchain_create(
     hny_present_mode_t pref
 );
 hny_shader_module_t* hny_shader_module_create(const hny_device_t* device, const char* path);
-hny_pipeline_layout_t* hny_pipeline_layout_create(const hny_device_t* device);
 hny_graphics_pipeline_t* hny_graphics_pipeline_create(
     const hny_pipeline_shader_stages_t* shader_stages,
     const hny_pipeline_vertex_input_state_t* vertex_input_state,
@@ -234,38 +229,36 @@ hny_graphics_pipeline_t* hny_graphics_pipeline_create(
     const hny_rasterization_state_t* rasterization_state,
     const hny_pipeline_multisample_state_t* multisample_state,
     const hny_pipeline_rendering_info_t* rendering_info,
-    const hny_pipeline_layout_t* layout
+    const hny_pipeline_layout_info_t* layout_info
 );
-hny_command_pool_t* hny_command_pool_create(const hny_device_t* device);
-hny_command_buffer_array_t* hny_command_buffer_array_allocate(
-    const hny_command_pool_t* command_pool,
-    hny_command_buffer_level_t level,
-    uint32_t count
-);
+hny_render_context_t* hny_render_context_create(const hny_swapchain_t* swapchain, uint32_t frames_in_flight);
 
 hny_format_t hny_swapchain_format(const hny_swapchain_t* swapchain);
 
-typedef struct hny_sync_object_t hny_sync_object_t;
-hny_sync_object_t* hny_sync_objects_create(const hny_device_t* device);
-void hny_sync_object_destroy(hny_sync_object_t* sync_object);
-void hny_sync_object_draw_frame(
-    const hny_sync_object_t* sync_object,
-    const hny_swapchain_t* swapchain,
-    const hny_command_buffer_array_t* command_buffer_array,
-    uint32_t command_buffer_index,
-    const hny_graphics_pipeline_t* pipeline
+void hny_render_context_begin_rendering(const hny_render_context_t* render_context);
+void hny_render_context_end_rendering(const hny_render_context_t* render_context);
+void hny_render_context_bind_graphics_pipeline(const hny_render_context_t* render_context, const hny_graphics_pipeline_t* pipeline);
+void hny_render_context_set_viewport(const hny_render_context_t* render_context, uint32_t viewport_index);
+void hny_render_context_set_scissor(const hny_render_context_t* render_context, uint32_t scissor_index);
+void hny_render_context_draw(
+    const hny_render_context_t* render_context,
+    uint32_t vertex_count,
+    uint32_t instance_count,
+    uint32_t first_vertex,
+    uint32_t first_instance
 );
-void hny_wait_idle(const hny_device_t* device);
+bool hny_render_context_begin_frame(hny_render_context_t* render_context);
+bool hny_render_context_end_frame(hny_render_context_t* render_context);
+
+void hny_device_wait_idle(const hny_device_t* device);
 
 void hny_instance_destroy(hny_instance_t* instance);
 void hny_device_destroy(hny_device_t* device);
 void hny_surface_destroy(hny_surface_t* surface);
 void hny_swapchain_destroy(hny_swapchain_t* swapchain);
 void hny_shader_module_destroy(hny_shader_module_t* shader_module);
-void hny_pipeline_layout_destroy(hny_pipeline_layout_t* pipeline_layout);
 void hny_graphics_pipeline_destroy(hny_graphics_pipeline_t* graphics_pipeline);
-void hny_command_pool_destroy(hny_command_pool_t* command_pool);
-void hny_command_buffer_array_destroy(hny_command_buffer_array_t* command_buffer_array);
+void hny_render_context_destroy(hny_render_context_t* render_context);
 
 bool hny_vk_init(void);
 
