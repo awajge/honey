@@ -231,7 +231,9 @@ hny_graphics_pipeline_t* hny_graphics_pipeline_create(
     const hny_pipeline_rendering_info_t* rendering_info,
     const hny_pipeline_layout_info_t* layout_info
 );
-hny_render_context_t* hny_render_context_create(const hny_swapchain_t* swapchain, uint32_t frames_in_flight);
+hny_render_context_t* hny_render_context_create(hny_swapchain_t* swapchain, uint32_t frames_in_flight);
+
+void hny_device_wait_idle(const hny_device_t* device);
 
 hny_format_t hny_swapchain_format(const hny_swapchain_t* swapchain);
 
@@ -249,8 +251,6 @@ void hny_render_context_draw(
 );
 bool hny_render_context_begin_frame(hny_render_context_t* render_context);
 bool hny_render_context_end_frame(hny_render_context_t* render_context);
-
-void hny_device_wait_idle(const hny_device_t* device);
 
 void hny_instance_destroy(hny_instance_t* instance);
 void hny_device_destroy(hny_device_t* device);
